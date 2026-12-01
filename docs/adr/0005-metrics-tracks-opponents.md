@@ -1,5 +1,5 @@
 ---
-status: accepted, amended 2026-10-10 and 2026-11-19
+status: accepted, amended 2026-10-10, 2026-11-19 and 2026-12-01
 date: 2026-10-08
 ---
 
@@ -80,6 +80,9 @@ date: 2026-10-08
 > lines ship with suite 1.2, beside the ceiling.
 
 ## Amendment 2026-11-19: the posterior track's metrics, and which release scores what
+
+> Amended 2026-12-01 below: the metrics, the computation of the chain-split null and the
+> experiment move to BayesVet, with their definitions unchanged.
 
 **Releases.**
 
@@ -194,3 +197,20 @@ date: 2026-10-08
 - Decision: lme4 replaces glmmTMB on the predictive track.
 - Why: `mixedbench.frequentist` already fits it, and `experiments/kfold` checked its prediction
   for a new group. glmmTMB would be a second R fitter for the same estimate.
+
+## Amendment 2026-12-01: the metrics move to BayesVet
+
+- Decision: the posterior track's metrics, the computation of the chain-split null and the
+  experiment that settles the classifier and the rank statistic's form move to BayesVet, a
+  package of their own, with the definitions above unchanged
+  ([BayesVet's ADR 0001](https://github.com/adkipnis/bayesvet/blob/main/docs/adr/0001-draws-scored-against-a-reference-a-truth-or-data.md)).
+- Why: TabDGP and MetaBeta compare draws the same way, and a module here would pull
+  MixedBench's data readers into both.
+- Decision: MixedBench keeps the scorer, the parameter classes, the 4,000 draws a method hands
+  in and the frozen nulls, which it computes with BayesVet.
+- Decision: MixedBench pins `bayesvet>=1,<2` and tests that fixed draws keep their stored
+  scores. BayesVet changes a released function's numbers only in a major release.
+- Why a range and not an exact pin: MetaBeta installs both packages and needs BayesVet releases
+  newer than the one a MixedBench release was built on.
+- Decision: BayesVet replaces scikit-learn as a dependency, and the Python floor rises to 3.12
+  with release 1.1.0, which BayesVet's arviz-stats needs.
