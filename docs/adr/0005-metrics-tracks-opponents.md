@@ -203,7 +203,7 @@ date: 2026-10-08
 - Decision: the posterior track's metrics, the computation of the chain-split null and the
   experiment that settles the classifier and the rank statistic's form move to BayesVet, a
   package of their own, with the definitions above unchanged
-  ([BayesVet's ADR 0001](https://github.com/adkipnis/bayesvet/blob/main/docs/adr/0001-draws-scored-against-a-reference-a-truth-or-data.md)).
+  ([BayesVet's ADR 0001](https://github.com/adkipnis/bayesvet/blob/main/docs/adr/0001-draws-scored-against-a-reference-the-ground-truth-or-outcomes.md)).
 - Why: TabDGP and MetaBeta compare draws the same way, and a module here would pull
   MixedBench's data readers into both.
 - Decision: MixedBench keeps the scorer, the parameter classes, the 4,000 draws a method hands
