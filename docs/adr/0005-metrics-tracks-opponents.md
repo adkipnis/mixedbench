@@ -208,8 +208,8 @@ date: 2026-10-08
   MixedBench's data readers into both.
 - Decision: MixedBench keeps the scorer, the parameter classes, the 4,000 draws a method hands
   in and the frozen nulls, which it computes with BayesVet.
-- Decision: MixedBench pins `bayesvet>=1,<2` and tests that fixed draws keep their stored
-  scores. BayesVet changes a released function's numbers only in a major release.
+- Decision: MixedBench pins `bayesvet>=0.1,<0.2` and tests that fixed draws keep their stored
+  scores. BayesVet changes a released function's numbers only in a minor release.
 - Why a range and not an exact pin: MetaBeta installs both packages and needs BayesVet releases
   newer than the one a MixedBench release was built on.
 - Decision: BayesVet replaces scikit-learn as a dependency, and the Python floor rises to 3.12
