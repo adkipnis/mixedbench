@@ -4,10 +4,18 @@
 # weekly-fetch.yml.
 name: CI
 
+# a change to the docs alone runs nothing, but the tests run the README's examples
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**', 'CONTEXT.md', 'CONTRIBUTING.md', 'CITATION.cff']
   pull_request:
+    paths-ignore: ['docs/**', 'CONTEXT.md', 'CONTRIBUTING.md', 'CITATION.cff']
+
+# a new push cancels the branch's older runs, which would only wait for runners
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
