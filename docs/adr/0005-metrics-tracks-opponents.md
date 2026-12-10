@@ -212,5 +212,5 @@ date: 2026-10-08
   scores. BayesVet changes a released function's numbers only in a minor release.
 - Why a range and not an exact pin: MetaBeta installs both packages and needs BayesVet releases
   newer than the one a MixedBench release was built on.
-- Decision: BayesVet replaces scikit-learn as a dependency, and the Python floor rises to 3.12
-  with release 1.1.0, which BayesVet's arviz-stats needs.
+- Decision: BayesVet replaces scikit-learn as a dependency, and the Python floor rises to 3.12,
+  which BayesVet's arviz-stats needs. Both shipped with release 1.0.18, ahead of the scorer.
