@@ -1,5 +1,5 @@
 ---
-status: accepted, amended 2026-10-10, 2026-11-19 and 2026-12-01
+status: accepted, amended 2026-10-10, 2026-11-19, 2026-12-01 and 2026-12-10
 date: 2026-10-08
 ---
 
@@ -81,8 +81,9 @@ date: 2026-10-08
 
 ## Amendment 2026-11-19: the posterior track's metrics, and which release scores what
 
-> Amended 2026-12-01 below: the metrics, the computation of the chain-split null and the
-> experiment move to BayesVet, with their definitions unchanged.
+> Amended 2026-12-01 and 2026-12-10 below: the metrics, the computation of the chain-split
+> null and the experiment move to BayesVet, which ran the experiment under its own rules,
+> dropped the rank statistic and scores C2ST by the AUC.
 
 **Releases.**
 
@@ -200,6 +201,9 @@ date: 2026-10-08
 
 ## Amendment 2026-12-01: the metrics move to BayesVet
 
+> Amended 2026-12-10 below: BayesVet's forms experiment dropped the rank statistic and scores
+> C2ST by the AUC, and the classifier follows its revision.
+
 - Decision: the posterior track's metrics, the computation of the chain-split null and the
   experiment that settles the classifier and the rank statistic's form move to BayesVet, a
   package of their own, with the definitions above unchanged
@@ -214,3 +218,25 @@ date: 2026-10-08
   newer than the one a MixedBench release was built on.
 - Decision: BayesVet replaces scikit-learn as a dependency, and the Python floor rises to 3.12,
   which BayesVet's arviz-stats needs. Both shipped with release 1.0.18, ahead of the scorer.
+
+## Amendment 2026-12-10: BayesVet's forms and the rule for the classifier
+
+- Decision: three numbers per parameter, each beside its chain-split null: W1, the mean
+  difference and the SD ratio (BayesVet's sigma ratio).
+- Why: BayesVet's forms experiment found the rank statistic, its PIT distance, better than W1
+  on no change, so it is dropped.
+- Decision: C2ST scores the AUC over five stratified folds, with 0.5 for indistinguishable.
+- Why: a weak classifier lowers the AUC less than the balanced accuracy
+  ([BayesVet's ADR 0001](https://github.com/adkipnis/bayesvet/blob/main/docs/adr/0001-draws-scored-against-a-reference-the-ground-truth-or-outcomes.md)).
+- Decision: keep the classifier that BayesVet's revision of its forms experiment recommends,
+  read on the problems its tuning never saw. If the multilayer perceptron (MLP) stays better on
+  the joint changes and the forest on the marginal ones, keep the MLP, and add the forest only
+  if it clearly outperforms W1 on the marginal changes.
+- Decision: the forest clearly outperforms W1 if it reads better on some marginal change and
+  worse on none, by the revision's rule (a 5-point margin on the 95% bootstrap interval of the
+  share of problems detected). W1 detects a problem when it exceeds its null on any global
+  parameter.
+- Why the MLP for the joint changes: the joint metric exists for an approximation whose
+  marginals are right and whose correlations are wrong, and W1 already reads every marginal.
+- Why the rule now: it is fixed before the revision's results and before any opponent line is
+  scored, so neither can tune it.
