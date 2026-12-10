@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))  # run.py is a script, not a package module
 
-from run import RESPONSE_STATISTICS, STATISTICS, _testMannWhitney, compareSamples
+from run import RESPONSE_STATISTICS, STATISTICS, _test_mann_whitney, compare_samples
 
 
 @pytest.mark.parametrize(
@@ -38,7 +38,7 @@ from run import RESPONSE_STATISTICS, STATISTICS, _testMannWhitney, compareSample
 def test_the_u_test_is_scipys_asymptotic_one(x, y, u, p):
     """The values are scipy 1.16.2's `mannwhitneyu(x, y, method='asymptotic')`, two-sided with
     the continuity correction."""
-    tested = _testMannWhitney(pd.Series(x), pd.Series(y))
+    tested = _test_mann_whitney(pd.Series(x), pd.Series(y))
     assert tested['U'] == u
     assert tested['p'] == pytest.approx(p, rel=1e-12)
 
@@ -60,7 +60,7 @@ def test_the_response_is_compared_only_against_the_flat_tables_that_name_one():
     flat = summary(0.5, response=['y', 'z', 'none'], response_type=['binary', 'count', ''])
     flat.loc[2, list(RESPONSE_STATISTICS)] = math.nan
 
-    tests = compareSamples(registry, flat)
+    tests = compare_samples(registry, flat)
 
     responses = tests[tests['statistic'].str.startswith('response_')]
     assert set(responses['flat']) == {'response'}

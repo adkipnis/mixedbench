@@ -71,13 +71,13 @@ def test_the_suites_list_resolves_inside_the_install(installed: tuple[Path, dict
 def test_the_metadata_names_both_licenses(installed: tuple[Path, dict]) -> None:
     """The wheel bundles code under Apache-2.0 and registry files under CC BY 4.0."""
     target, _ = installed
-    distribution = installedDistribution(target)
+    distribution = installed_distribution(target)
     assert distribution.metadata['License-Expression'] == 'Apache-2.0 AND CC-BY-4.0'
 
 
 def test_both_license_files_ship_in_the_wheel(installed: tuple[Path, dict]) -> None:
     target, _ = installed
-    distribution = installedDistribution(target)
+    distribution = installed_distribution(target)
     licenses = {file.name for file in distribution.files if 'licenses' in file.parts}
     assert licenses == {'LICENSE', 'LICENSE-CC-BY-4.0'}
 
@@ -92,6 +92,6 @@ def test_the_reference_runners_r_script_and_lock_ship_in_the_wheel(
     assert (references / 'renv.lock').is_file()
 
 
-def installedDistribution(target: Path) -> importlib.metadata.Distribution:
+def installed_distribution(target: Path) -> importlib.metadata.Distribution:
     [distribution] = importlib.metadata.distributions(path=[str(target)])
     return distribution

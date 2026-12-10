@@ -21,7 +21,7 @@ import pandas as pd
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from mixedbench.contract import Problem, contractHash, load, materialize
+from mixedbench.contract import Problem, contract_hash, load, materialize
 from mixedbench.registry.row import Row, SlopeTerm
 
 ROW = Row(
@@ -36,7 +36,7 @@ ROW = Row(
 )  # fmt: skip
 
 
-def fixtureTable() -> pd.DataFrame:
+def fixture_table() -> pd.DataFrame:
     n = 40
     return pd.DataFrame(
         {
@@ -60,11 +60,11 @@ RESPONSES = {
 }
 
 
-def fixtureProblem(response_type: str = 'continuous') -> Problem:
-    return Problem.build(replace(ROW, **RESPONSES[response_type]), fixtureTable())
+def fixture_problem(response_type: str = 'continuous') -> Problem:
+    return Problem.build(replace(ROW, **RESPONSES[response_type]), fixture_table())
 
 
-def assertSameProblem(loaded: Problem, built: Problem) -> None:
+def assert_same_problem(loaded: Problem, built: Problem) -> None:
     """Field by field: a `Problem` holds a DataFrame, whose `==` is elementwise."""
     for field in fields(Problem):
         if field.name == 'table':
@@ -73,7 +73,7 @@ def assertSameProblem(loaded: Problem, built: Problem) -> None:
             assert getattr(loaded, field.name) == getattr(built, field.name), field.name
 
 
-def storedHash(cache: Path) -> str:
+def stored_hash(cache: Path) -> str:
     [record] = cache.glob('problems/*/problem.json')
     return json.loads(record.read_text())['hash']
 
@@ -90,18 +90,18 @@ def test_a_loaded_problem_equals_the_built_one_and_carries_the_written_hash(
     """The files are the package's interface (ADR 0003): what metabeta loads must be the
     problem the contract built, numeric levels, trials and ordinal thresholds included, and its
     hash the one the suite lists."""
-    built = fixtureProblem(response_type)
+    built = fixture_problem(response_type)
     written = materialize(built, tmp_path)
     loaded = load(built.id, tmp_path)
-    assertSameProblem(loaded, built)
-    assert written == storedHash(tmp_path) == contractHash(loaded)
+    assert_same_problem(loaded, built)
+    assert written == stored_hash(tmp_path) == contract_hash(loaded)
 
 
 def test_a_factor_of_dates_is_written_with_iso_levels_and_loads_back(tmp_path: Path) -> None:
     """pyreadr loads an R `Date` column as `datetime.date` objects (bayesrules bike_users,
     #162), which JSON cannot hold: the record writes each level as its ISO date,
     and the loaded problem hashes those strings alike."""
-    table = fixtureTable().assign(h=[date(2011, 1, 1 + i % 5) for i in range(40)])
+    table = fixture_table().assign(h=[date(2011, 1, 1 + i % 5) for i in range(40)])
     built = Problem.build(ROW, table)
     written = materialize(built, tmp_path)
     loaded = load(built.id, tmp_path)
@@ -112,30 +112,30 @@ def test_a_factor_of_dates_is_written_with_iso_levels_and_loads_back(tmp_path: P
         '2011-01-04',
         '2011-01-05',
     )
-    assert written == contractHash(loaded)
+    assert written == contract_hash(loaded)
 
 
-def refuseNetwork(*args, **kwargs) -> None:
+def refuse_network(*args, **kwargs) -> None:
     raise AssertionError('load opened a socket')
 
 
 def test_loading_needs_only_the_two_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A suite user needs the loader once per machine (ADR 0003): a cache holding nothing but
     the problem's files loads with every socket refused, no source tree and no `Loader`."""
-    built = fixtureProblem()
+    built = fixture_problem()
     materialize(built, tmp_path)
     assert {p.name for p in tmp_path.rglob('*') if p.is_file()} == {'table.parquet', 'problem.json'}
-    monkeypatch.setattr(socket, 'socket', refuseNetwork)
-    assertSameProblem(load(built.id, tmp_path), built)
+    monkeypatch.setattr(socket, 'socket', refuse_network)
+    assert_same_problem(load(built.id, tmp_path), built)
 
 
 # ==============================================================================================
 # the contract hash
 # ==============================================================================================
-PROBLEM = fixtureProblem()
+PROBLEM = fixture_problem()
 
 
-def problemFiles(cache: Path) -> tuple[Path, Path]:
+def problem_files(cache: Path) -> tuple[Path, Path]:
     [dir] = cache.glob('problems/*')
     return dir / 'table.parquet', dir / 'problem.json'
 
@@ -156,9 +156,9 @@ def test_the_hash_ignores_the_json_key_order(rng: random.Random) -> None:
     tool, its keys in another order, is the same problem."""
     with tempfile.TemporaryDirectory() as cache:
         written = materialize(PROBLEM, Path(cache))
-        _, record = problemFiles(Path(cache))
+        _, record = problem_files(Path(cache))
         record.write_text(json.dumps(shuffled(json.loads(record.read_text()), rng)))
-        assert contractHash(load(PROBLEM.id, Path(cache))) == written
+        assert contract_hash(load(PROBLEM.id, Path(cache))) == written
 
 
 WRITER_OPTIONS = st.fixed_dictionaries(
@@ -180,12 +180,12 @@ def test_the_hash_ignores_the_parquet_writers_options(options: dict) -> None:
     newer writer's defaults would, is the same problem."""
     with tempfile.TemporaryDirectory() as cache:
         written = materialize(PROBLEM, Path(cache))
-        table, _ = problemFiles(Path(cache))
+        table, _ = problem_files(Path(cache))
         pd.read_parquet(table).to_parquet(table, index=False, **options)
-        assert contractHash(load(PROBLEM.id, Path(cache))) == written
+        assert contract_hash(load(PROBLEM.id, Path(cache))) == written
 
 
-def perturbedCell(table: pd.DataFrame, column: str, row: int) -> pd.DataFrame:
+def perturbed_cell(table: pd.DataFrame, column: str, row: int) -> pd.DataFrame:
     """One cell changed: a number plus one, a fold among them."""
     changed = table.copy()
     changed.at[row, column] += 1
@@ -206,13 +206,13 @@ def test_a_changed_array_fails_to_load(column: str, row: int) -> None:
     the suite lists."""
     with tempfile.TemporaryDirectory() as cache:
         materialize(PROBLEM, Path(cache))
-        table, _ = problemFiles(Path(cache))
-        perturbedCell(pd.read_parquet(table), column, row).to_parquet(table, index=False)
+        table, _ = problem_files(Path(cache))
+        perturbed_cell(pd.read_parquet(table), column, row).to_parquet(table, index=False)
         with pytest.raises(ValueError, match=MISMATCH):
             load(PROBLEM.id, Path(cache))
 
 
-def leafPaths(value: object, path: tuple = ()) -> list[tuple]:
+def leaf_paths(value: object, path: tuple = ()) -> list[tuple]:
     """The path of every scalar in the JSON: keys of objects, indices of lists."""
     if isinstance(value, dict):
         children = value.items()
@@ -222,11 +222,11 @@ def leafPaths(value: object, path: tuple = ()) -> list[tuple]:
         return [path]
     paths = []
     for key, child in children:
-        paths += leafPaths(child, (*path, key))
+        paths += leaf_paths(child, (*path, key))
     return paths
 
 
-def perturbedLeaf(stored: dict, path: tuple) -> dict:
+def perturbed_leaf(stored: dict, path: tuple) -> dict:
     """The scalar at `path` changed: a string or null gains a character, a number one."""
     changed = json.loads(json.dumps(stored))
     parent = changed
@@ -247,11 +247,11 @@ def test_a_changed_json_value_fails_to_load(data: st.DataObject) -> None:
     level, scale or name fails loudly on load."""
     with tempfile.TemporaryDirectory() as cache:
         materialize(PROBLEM, Path(cache))
-        _, record = problemFiles(Path(cache))
+        _, record = problem_files(Path(cache))
         stored = json.loads(record.read_text())
-        paths = [path for path in leafPaths(stored) if path != ('hash',)]
+        paths = [path for path in leaf_paths(stored) if path != ('hash',)]
         path = data.draw(st.sampled_from(paths))
-        record.write_text(json.dumps(perturbedLeaf(stored, path)))
+        record.write_text(json.dumps(perturbed_leaf(stored, path)))
         with pytest.raises(ValueError, match=MISMATCH):
             load(PROBLEM.id, Path(cache))
 
@@ -260,4 +260,4 @@ def test_another_contract_version_is_another_hash() -> None:
     """A contract change is a new suite version, never a recomputation (docs/conventions.md):
     the same arrays and record under the next major version hash differently."""
     next_version = replace(PROBLEM, contract=PROBLEM.contract + 1)
-    assert contractHash(next_version) != contractHash(PROBLEM)
+    assert contract_hash(next_version) != contract_hash(PROBLEM)

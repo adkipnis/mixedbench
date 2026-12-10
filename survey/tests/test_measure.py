@@ -13,15 +13,15 @@ from conftest import (
     FIXTURES,
     MEASURED,
     SURVEY,
-    asOrdered,
-    measuredColumnFactors,
-    mergeShard,
+    as_ordered,
+    measured_column_factors,
+    merge_shard,
     parsed,
-    readRows,
-    runMeasure,
+    read_rows,
+    run_measure,
 )
 from measure import Measurement, Measurer
-from mixedbench.registry.row import readCsv, writeCsv
+from mixedbench.registry.row import read_csv, write_csv
 
 
 def test_rows_without_a_measured_response_are_not_observations(herds, rows):
@@ -55,28 +55,28 @@ def test_a_level_no_measured_row_holds_leaves_no_gap_in_the_codes(herds, rows):
     """Parity's third level is held only by rows without a weight, so the measured rows code
     their three levels 0, 1 and 2 in loaded order, as if the unused level were removed. Codes
     0, 1 and 3 would move every numeric statistic of parity against herd."""
-    numbered = herds.assign(parity=asOrdered(herds['parity'], [1, 2, 3, 4]))
+    numbered = herds.assign(parity=as_ordered(herds['parity'], [1, 2, 3, 4]))
     unmeasured = numbered.assign(weight=numbered['weight'].where(numbered['parity'] != 3))
     measured = unmeasured[unmeasured['weight'].notna()]
     compact = measured.assign(parity=measured['parity'].cat.remove_unused_categories())
-    gapped = measuredColumnFactors(unmeasured, rows[0]).loc['parity']
-    pd.testing.assert_frame_equal(gapped, measuredColumnFactors(compact, rows[0]).loc['parity'])
+    gapped = measured_column_factors(unmeasured, rows[0]).loc['parity']
+    pd.testing.assert_frame_equal(gapped, measured_column_factors(compact, rows[0]).loc['parity'])
 
 
 def test_the_measure_pass_writes_a_dimension_row_per_factor_and_a_column_row_per_column(merger):
     """No measured number is typed: the measure pass loads every registry row's table and
     writes one dimension row per grouping factor and one column row per covariate column
     (#18)."""
-    mergeShard(merger, FIXTURES / 'registry_herds.csv')
-    runMeasure(merger)
-    dimensions = readRows(merger.registry / 'dimensions.csv')
+    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    run_measure(merger)
+    dimensions = read_rows(merger.registry / 'dimensions.csv')
     assert [(r['model_index'], r['factor'], r['n_groups'], r['relation']) for r in dimensions] == [
         ('1', 'region', '3', 'nested'),
         ('1', 'herd', '5', 'nested'),
         ('2', 'herd', '5', 'single'),
     ]
     assert dimensions[0]['tier'] == 'D' and dimensions[0]['alpha'] == '65.0'
-    columns = readRows(merger.registry / 'columns.csv')
+    columns = read_rows(merger.registry / 'columns.csv')
     assert [(r['model_index'], r['column'], r['type']) for r in columns][:5] == [
         ('1', 'breed', 'categorical'),
         ('1', 'feed', 'categorical'),
@@ -91,40 +91,40 @@ def test_the_measure_pass_writes_the_released_headers_and_a_left_out_statistic_a
     """column_factors.csv and factor_pairs.csv carry their released headers, and dimensions.csv
     the two condition numbers after d_all. The nested region and herd pair has no empty-cell
     share, written as a blank cell (#99, #100)."""
-    mergeShard(merger, FIXTURES / 'registry_herds.csv')
-    runMeasure(merger)
-    column_factors = readRows(merger.registry / 'column_factors.csv')
+    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    run_measure(merger)
+    column_factors = read_rows(merger.registry / 'column_factors.csv')
     assert list(column_factors[0]) == [
         'source', 'object', 'model_index', 'tier', 'column', 'factor', 'between_group_share',
         'group_level_r2', 'absent_level_share', 'size_rho', 'within_sd_cv',
     ]  # fmt: skip
-    pairs = readRows(merger.registry / 'factor_pairs.csv')
+    pairs = read_rows(merger.registry / 'factor_pairs.csv')
     assert list(pairs[0]) == [
         'source', 'object', 'model_index', 'tier', 'factor_a', 'factor_b', 'relation', 'superior',
         'empty_cell_share',
     ]  # fmt: skip
     assert pairs[0]['empty_cell_share'] == ''
-    columns = list(readRows(merger.registry / 'dimensions.csv')[0])
+    columns = list(read_rows(merger.registry / 'dimensions.csv')[0])
     after = columns.index('d_all') + 1
     assert columns[after : after + 2] == ['condition_doc', 'condition_all']
 
 
-def mergedHerds(merger) -> Measurement:
+def merged_herds(merger) -> Measurement:
     """The pass over the scratch registry of the two herds rows."""
-    mergeShard(merger, FIXTURES / 'registry_herds.csv')
+    merge_shard(merger, FIXTURES / 'registry_herds.csv')
     return Measurement(merger.registry, merger.loader, merger.survey / 'measure')
 
 
 def test_the_collect_writes_every_rows_measurements_in_registry_order(merger):
     """Array tasks end in any order: the collect follows the registry. responses.csv is keyed
     like dimensions.csv, one row per registry row and its response."""
-    measurement = mergedHerds(merger)
+    measurement = merged_herds(merger)
 
     measurement.run(1)
     measurement.run(0)
     measurement.collect()
 
-    responses = readRows(merger.registry / 'responses.csv')
+    responses = read_rows(merger.registry / 'responses.csv')
     keys = [
         (r['source'], r['object'], r['model_index'], r['tier'], r['response']) for r in responses
     ]
@@ -136,7 +136,7 @@ def test_the_collect_writes_every_rows_measurements_in_registry_order(merger):
 
 def test_the_collect_refuses_a_row_never_run(merger):
     """A task that crashed or was preempted is no row to leave out of the measured files."""
-    measurement = mergedHerds(merger)
+    measurement = merged_herds(merger)
 
     measurement.run(0)
 
@@ -147,11 +147,11 @@ def test_the_collect_refuses_a_row_never_run(merger):
 def test_a_failed_run_leaves_no_record_of_an_earlier_one(merger, monkeypatch):
     """A task killed for memory writes nothing, so a record of the row's last run would pass
     for this one in the collect."""
-    measurement = mergedHerds(merger)
+    measurement = merged_herds(merger)
     measurement.run(0)
     measurement.run(1)
 
-    monkeypatch.setattr(measurement.loader, 'load', raiseMemoryError)
+    monkeypatch.setattr(measurement.loader, 'load', raise_memory_error)
     with pytest.raises(MemoryError):
         measurement.run(0)
 
@@ -159,19 +159,19 @@ def test_a_failed_run_leaves_no_record_of_an_earlier_one(merger, monkeypatch):
         measurement.collect()
 
 
-def raiseMemoryError(*args) -> None:
+def raise_memory_error(*args) -> None:
     raise MemoryError
 
 
 def test_the_collect_refuses_a_record_of_other_registry_cells(merger):
     """A shard merged after a row's run changes what the row measures, here a column it ignores,
     so its record no longer measures the registry's row."""
-    measurement = mergedHerds(merger)
+    measurement = merged_herds(merger)
     measurement.run(0)
     measurement.run(1)
-    cells = readCsv(merger.registry / 'registry.csv')
+    cells = read_csv(merger.registry / 'registry.csv')
     cells.loc[0, 'ignore'] = 'sick'
-    writeCsv(cells, merger.registry / 'registry.csv')
+    write_csv(cells, merger.registry / 'registry.csv')
 
     edited = Measurement(merger.registry, merger.loader, merger.survey / 'measure')
 
@@ -183,8 +183,8 @@ def test_the_measure_script_writes_the_measured_files_and_the_summary(merger):
     """`measure.py run` measures one registry row, as a cluster array task, and `collect` writes
     the measured files and the summary (#98, #172, #182). It loads from the cache the merge
     filled, so the run is offline."""
-    mergeShard(merger, FIXTURES / 'registry_herds.csv')
-    runMeasure(merger)
+    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    run_measure(merger)
     measured = {name: (merger.registry / name).read_bytes() for name in MEASURED}
     for name in MEASURED:
         (merger.registry / name).unlink()

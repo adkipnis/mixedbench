@@ -4,12 +4,12 @@ registry row.
 pipeline:
 ---------
 a measurer
--> the rows that observe the column and the factor  measureColumnGroups
--> the share of absent group × level cells          Measurer.measureEmptyCells
--> the between-group share                          measureBetweenGroupShare
--> the size-mean rank correlation                   measureSizeRho
--> the spread of the within-group spreads           measureWithinSdCv
--> the fit on the factor's group-level columns      measureGroupLevelR2
+-> the rows that observe the column and the factor  measure_column_groups
+-> the share of absent group × level cells          Measurer.measure_empty_cells
+-> the between-group share                          measure_between_group_share
+-> the size-mean rank correlation                   measure_size_rho
+-> the spread of the within-group spreads           measure_within_sd_cv
+-> the fit on the factor's group-level columns      measure_group_level_r2
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
-from columns import codeColumn
+from columns import code_column
 from schema import IDENTITY
 
 if TYPE_CHECKING:  # only a type: measure.py imports this module
@@ -41,12 +41,12 @@ def measure(measurer: Measurer) -> list[dict]:
     for column in measurer.column_names:
         for grouping_factor in measurer.grouping_factors:
             key = {'column': column, 'factor': grouping_factor}
-            statistics = measureColumnGroups(measurer, column, grouping_factor)
+            statistics = measure_column_groups(measurer, column, grouping_factor)
             column_factors.append(measurer.identity | key | statistics)
     return column_factors
 
 
-def measureColumnGroups(measurer: Measurer, column: str, grouping_factor: str) -> dict:
+def measure_column_groups(measurer: Measurer, column: str, grouping_factor: str) -> dict:
     """The statistics of a column against a grouping factor's groups. Each is taken over the
     rows where the column and the grouping factor are both observed."""
     table = measurer.table
@@ -57,20 +57,20 @@ def measureColumnGroups(measurer: Measurer, column: str, grouping_factor: str) -
     groups = table.loc[both, grouping_factor]
     statistics = {}
     if kind != 'continuous':
-        absent = measurer.measureEmptyCells(table.loc[both, [grouping_factor, column]])
+        absent = measurer.measure_empty_cells(table.loc[both, [grouping_factor, column]])
         statistics['absent_level_share'] = absent
     if kind == 'categorical':
         return statistics
-    values = codeColumn(table[column], kind)[both]
+    values = code_column(table[column], kind)[both]
     if values.nunique() < 2:  # a constant column has nothing to share, rank, spread or explain
         return statistics
-    statistics |= measureBetweenGroupShare(values, groups) | measureSizeRho(values, groups)
-    statistics |= measureWithinSdCv(values, groups)
-    statistics |= measureGroupLevelR2(measurer, column, grouping_factor, kind)
+    statistics |= measure_between_group_share(values, groups) | measure_size_rho(values, groups)
+    statistics |= measure_within_sd_cv(values, groups)
+    statistics |= measure_group_level_r2(measurer, column, grouping_factor, kind)
     return statistics
 
 
-def measureBetweenGroupShare(values: pd.Series, groups: pd.Series) -> dict:
+def measure_between_group_share(values: pd.Series, groups: pd.Series) -> dict:
     """The adjusted ICC(1), (MSB − MSW) / (MSB + (k₀ − 1) MSW) with
     k₀ = (n − Σ nⱼ² / n) / (m − 1) (Snijders & Bosker 2012, section 3.3.1).
     Blank with one group or all singletons."""
@@ -86,7 +86,7 @@ def measureBetweenGroupShare(values: pd.Series, groups: pd.Series) -> dict:
     return {'between_group_share': round((msb - msw) / (msb + (k0 - 1) * msw), 4)}
 
 
-def measureSizeRho(values: pd.Series, groups: pd.Series) -> dict:
+def measure_size_rho(values: pd.Series, groups: pd.Series) -> dict:
     """Spearman's ρ of the groups' sizes with their means. Blank when either is constant."""
     grouped = values.groupby(groups, observed=True)
     sizes, means = grouped.size(), grouped.mean()
@@ -96,7 +96,7 @@ def measureSizeRho(values: pd.Series, groups: pd.Series) -> dict:
     return {'size_rho': round(float(rho), 4)}
 
 
-def measureWithinSdCv(values: pd.Series, groups: pd.Series) -> dict:
+def measure_within_sd_cv(values: pd.Series, groups: pd.Series) -> dict:
     """The population CV of the within-group sample sds over the groups of two or more rows.
     Blank with fewer than two or a zero mean."""
     grouped = values.groupby(groups, observed=True)
@@ -106,7 +106,9 @@ def measureWithinSdCv(values: pd.Series, groups: pd.Series) -> dict:
     return {'within_sd_cv': round(float(sds.std(ddof=0) / sds.mean()), 4)}
 
 
-def measureGroupLevelR2(measurer: Measurer, column: str, grouping_factor: str, kind: str) -> dict:
+def measure_group_level_r2(
+    measurer: Measurer, column: str, grouping_factor: str, kind: str
+) -> dict:
     """The adjusted R² of the column on the factor's other group-level columns,
     1 − (1 − R²)(m − 1) / (m − p − 1) with p the design's rank beyond the intercept.
     Blank when p = 0, m − p − 1 <= 0 or the column is constant."""
@@ -116,8 +118,8 @@ def measureGroupLevelR2(measurer: Measurer, column: str, grouping_factor: str, k
         c for c in measurer.group_level[grouping_factor] if c != column and table[c].notna().any()
     ]
     complete = table[[column, grouping_factor, *partners]].dropna().index
-    y = codeColumn(table[column], kind)[complete].to_numpy(float)
-    design = codeDesign(measurer, partners, complete)
+    y = code_column(table[column], kind)[complete].to_numpy(float)
+    design = code_design(measurer, partners, complete)
     m = table.loc[complete, grouping_factor].nunique()
     coefficients, _, rank, _ = np.linalg.lstsq(design, y)
     p = rank - 1
@@ -130,7 +132,7 @@ def measureGroupLevelR2(measurer: Measurer, column: str, grouping_factor: str, k
     return {'group_level_r2': round(float(1 - (1 - r2) * (m - 1) / (m - p - 1)), 4)}
 
 
-def codeDesign(measurer: Measurer, columns: list[str], rows: pd.Index) -> np.ndarray:
+def code_design(measurer: Measurer, columns: list[str], rows: pd.Index) -> np.ndarray:
     """An intercept, a continuous column raw, any other by its level indicators but the first."""
     coded = [pd.DataFrame({'intercept': 1.0}, index=rows)]
     for column in columns:

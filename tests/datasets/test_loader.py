@@ -23,7 +23,7 @@ from mixedbench import registry
 from mixedbench.datasets import DataObject, Loader, ManifestRow, Source, Stack, fetch
 
 
-def tarMember(archive: bytes, name: str) -> bytes:
+def tar_member(archive: bytes, name: str) -> bytes:
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         return tar.extractfile(name).read()
 
@@ -43,7 +43,7 @@ EXAMPLE = (FIXTURES / 'example-c0ffee1.tar.gz').read_bytes()
 EXAMPLE_REPO = 'https://github.com/acme/example'
 EXAMPLE_ARCHIVE = 'https://github.com/acme/example/archive/c0ffee1.tar.gz'
 EXAMPLE_GIT = Source(kind='git', name=EXAMPLE_REPO, pin='c0ffee1', path='data')
-RADON = tarMember(EXAMPLE, 'example-c0ffee1/data/radon.csv')
+RADON = tar_member(EXAMPLE, 'example-c0ffee1/data/radon.csv')
 RADON_URL = 'https://raw.githubusercontent.com/acme/example/c0ffee1/data/radon.csv'
 SCHOOLS = (FIXTURES / 'schools').read_bytes()  # a csv figshare serves without a suffix
 SCHOOLS_URL = 'https://ndownloader.example.org/files/123'
@@ -71,12 +71,12 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def urlSource(url: str, data: bytes, **keys: str) -> Source:
+def url_source(url: str, data: bytes, **keys: str) -> Source:
     """A url source as `registry.sources()` reads one: the file's sha256 is pin and checksum."""
     return Source(kind='url', name=url, pin=sha(data), checksum=sha(data), **keys)
 
 
-def manifestRow(file: str, data: bytes) -> ManifestRow:
+def manifest_row(file: str, data: bytes) -> ManifestRow:
     return ManifestRow(file, sha(data))
 
 
@@ -90,7 +90,7 @@ def tarball(files: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
-def objectsByName(loader: Loader, source: Source) -> dict[str, DataObject]:
+def objects_by_name(loader: Loader, source: Source) -> dict[str, DataObject]:
     return {o.name: o for o in loader.objects(source)}
 
 
@@ -108,7 +108,7 @@ def test_objects_lists_every_data_object_with_its_file_reader_and_counts(tmp_pat
     only rdata reads (#9), and one pyreadr cannot frame (a matrix column, gamlss.data's aep)
     without counts rather than failing the source."""
     loader = Loader(tmp_path, fetch=Server({CURRENT: TARBALL}))
-    objects = objectsByName(loader, FIXTURE)
+    objects = objects_by_name(loader, FIXTURE)
     assert set(objects) == OBJECTS
     assert census(objects['pets']) == ('data/pets.rda', 'pyreadr', 6, 3)
     assert census(objects['scores']) == ('data/scores.rds', 'pyreadr', 4, 2)
@@ -151,7 +151,7 @@ def test_archive_url_is_tried_after_a_miss(tmp_path):
     """CRAN moves a superseded version to `Archive/`; a pinned source must stay loadable, and
     a version at neither location must fail loudly rather than silently yield nothing."""
     server = Server({ARCHIVE: TARBALL})
-    assert set(objectsByName(Loader(tmp_path, fetch=server), FIXTURE)) == OBJECTS
+    assert set(objects_by_name(Loader(tmp_path, fetch=server), FIXTURE)) == OBJECTS
     assert server.asked == [CURRENT, ARCHIVE]
     offline = Loader(tmp_path / 'empty', fetch=Server({}))
     with pytest.raises(FileNotFoundError, match='fixture 1.0'):
@@ -176,7 +176,7 @@ def test_a_download_that_misses_its_pin_stays_out_of_the_cache(tmp_path, monkeyp
         pass
 
     monkeypatch.setattr(time, 'sleep', sleep)
-    schools = urlSource(SCHOOLS_URL, SCHOOLS, file='schools.csv')
+    schools = url_source(SCHOOLS_URL, SCHOOLS, file='schools.csv')
     check = Server({SCHOOLS_URL: b'<html>bot check</html>'})
     with pytest.raises(ValueError, match='bot check'):
         Loader(tmp_path, fetch=check).load(schools, 'schools.csv')
@@ -198,7 +198,7 @@ def test_a_download_that_misses_its_pin_is_fetched_again(tmp_path, monkeypatch):
         pass
 
     monkeypatch.setattr(time, 'sleep', sleep)
-    schools = urlSource(SCHOOLS_URL, SCHOOLS, file='schools.csv')
+    schools = url_source(SCHOOLS_URL, SCHOOLS, file='schools.csv')
     table = Loader(tmp_path, fetch=fetch).load(schools, 'schools.csv')
     assert list(table['school']) == ['A', 'B', 'A', 'C', 'B']
     assert asked == [SCHOOLS_URL, SCHOOLS_URL]
@@ -216,8 +216,8 @@ def test_one_loader_checks_each_file_against_its_digest_once(tmp_path, monkeypat
 
     monkeypatch.setattr(hashlib, 'file_digest', counting)
     pinned = Source(kind='cran', name='fixture', pin='1.0', checksum=sha(TARBALL))
-    pets = tarMember(TARBALL, 'fixture/data/pets.rda')
-    manifest = {(pinned, 'pets'): manifestRow('data/pets.rda', pets)}
+    pets = tar_member(TARBALL, 'fixture/data/pets.rda')
+    manifest = {(pinned, 'pets'): manifest_row('data/pets.rda', pets)}
     loader = Loader(tmp_path, fetch=Server({CURRENT: TARBALL}), manifest=manifest)
     loader.load(pinned, 'pets')
     loader.load(pinned, 'pets')
@@ -258,12 +258,12 @@ def test_base_r_datasets_come_from_rs_source_tarball_without_r(tmp_path):
         'R-4.6.1/src/library/stats/DESCRIPTION.in': b'Package: stats\n',
     })  # fmt: skip
     loader = Loader(tmp_path, fetch=Server({BASE_URL: sources}))
-    objects = objectsByName(loader, BASE)
+    objects = objects_by_name(loader, BASE)
     assert census(objects['sleep']) == ('data/sleep.R', 'deparse', 4, 2)
     assert census(objects['lynx']) == ('data/lynx.R', 'deparse', None, None)
     assert list(loader.load(BASE, 'sleep')['group'].cat.categories) == ['1', '2']
     assert (loader.tree(BASE) / 'man' / 'sleep.Rd').is_file()
-    manifest = {(BASE, 'sleep'): manifestRow('data/sleep.R', SLEEP_R)}
+    manifest = {(BASE, 'sleep'): manifest_row('data/sleep.R', SLEEP_R)}
     alone = Loader(tmp_path, fetch=Server({}), manifest=manifest)
     assert alone.load(BASE, 'sleep').shape == (4, 2)
 
@@ -273,7 +273,7 @@ def test_the_pinned_r_source_tarball_holds_base_rs_data(tmp_path):
     """The pin in sources.yaml: R 4.6.1's tarball, checksummed, with ChickWeight and sleep."""
     base = registry.sources()['datasets']
     loader = Loader(tmp_path)
-    objects = objectsByName(loader, base)
+    objects = objects_by_name(loader, base)
     assert (objects['ChickWeight'].n_rows, objects['ChickWeight'].n_cols) == (578, 4)
     assert loader.load(base, 'sleep').shape == (20, 3)
 
@@ -286,9 +286,9 @@ def test_the_pinned_r_source_tarball_holds_base_rs_data(tmp_path):
 def test_a_deposit_zips_objects_are_named_by_their_path_inside_it(tmp_path):
     """A data deposit: the `.csv` is the object, named by its path inside the zip, whose single
     top-level folder is layout, not content; the codebook beside it is in the tree, no object."""
-    deposit = urlSource(DEPOSIT_URL, DEPOSIT)
+    deposit = url_source(DEPOSIT_URL, DEPOSIT)
     loader = Loader(tmp_path, fetch=Server({DEPOSIT_URL: DEPOSIT}))
-    objects = objectsByName(loader, deposit)
+    objects = objects_by_name(loader, deposit)
     assert set(objects) == {'data/schools.csv'}
     assert census(objects['data/schools.csv']) == ('data/schools.csv', 'pandas', 5, 3)
     table = loader.load(deposit, 'data/schools.csv')
@@ -300,7 +300,7 @@ def test_declared_column_types_are_applied(tmp_path):
     """Delimited text carries no types, so the registry row declares them: a declared
     categorical arrives as a categorical with sorted levels (R's `factor()` default), a declared
     continuous stays numeric, an undeclared numeric column is left as pandas read it."""
-    deposit = urlSource(DEPOSIT_URL, DEPOSIT)
+    deposit = url_source(DEPOSIT_URL, DEPOSIT)
     loader = Loader(tmp_path, fetch=Server({DEPOSIT_URL: DEPOSIT}))
     declared = {'school': 'categorical', 'score': 'continuous'}
     table = loader.load(deposit, 'data/schools.csv', types=declared)
@@ -313,7 +313,7 @@ def test_declared_column_types_are_applied(tmp_path):
 def test_a_declared_order_becomes_the_columns_level_order(tmp_path):
     """A text column's levels sort alphabetically unless its row declares their order (#167),
     and the contract codes an ordinal response in the loaded order."""
-    deposit = urlSource(DEPOSIT_URL, DEPOSIT)
+    deposit = url_source(DEPOSIT_URL, DEPOSIT)
     loader = Loader(tmp_path, fetch=Server({DEPOSIT_URL: DEPOSIT}))
     table = loader.load(deposit, 'data/schools.csv', types={'school': ('C', 'A', 'B')})
     assert table['school'].dtype.ordered
@@ -324,7 +324,7 @@ def test_a_declared_order_becomes_the_columns_level_order(tmp_path):
 def test_a_value_outside_the_declared_order_raises(tmp_path):
     """The cast to the declared levels would turn an undeclared value missing, and the problem
     drop its rows unseen; a typo in the order or a level the source adds stops the load."""
-    deposit = urlSource(DEPOSIT_URL, DEPOSIT)
+    deposit = url_source(DEPOSIT_URL, DEPOSIT)
     loader = Loader(tmp_path, fetch=Server({DEPOSIT_URL: DEPOSIT}))
     with pytest.raises(ValueError, match=r"school holds \['C'\] outside its declared levels"):
         loader.load(deposit, 'data/schools.csv', types={'school': ('A', 'B')})
@@ -335,7 +335,7 @@ def test_a_stack_makes_the_long_form_one_row_per_unit_and_occasion(tmp_path):
     R's `reshape(direction = 'long')` lays it out: the constant columns, the occasion, then the
     measures, each occasion's block of rows after the one before. A missing measure keeps its
     row, for the contract to drop; an occasion whose values are numbers arrives numeric."""
-    wide = urlSource(WIDE_URL, WIDE)
+    wide = url_source(WIDE_URL, WIDE)
     loader = Loader(tmp_path, fetch=Server({WIDE_URL: WIDE}))
     stack = Stack(
         varying={'bdi': ('bdi.2m', 'bdi.4m'), 'wt': ('wt2', 'wt4')},
@@ -355,7 +355,7 @@ def test_a_column_may_sit_in_two_measures_and_a_new_unit_column_numbers_the_rows
     """A dyad's two ids swap between its directions, so each id column is the actor in one
     measure and the partner in the other; a unit column the table lacks numbers its rows, as
     R's `ids` does, and comes last."""
-    wide = urlSource(WIDE_URL, WIDE)
+    wide = url_source(WIDE_URL, WIDE)
     loader = Loader(tmp_path, fetch=Server({WIDE_URL: WIDE}))
     stack = Stack(
         varying={'actor': ('a', 'b'), 'partner': ('b', 'a'), 'gift': ('gift_ab', 'gift_ba')},
@@ -390,7 +390,7 @@ def test_a_factor_outside_the_measures_keeps_its_levels_in_their_order(tmp_path)
 def test_declared_types_name_the_long_forms_columns(tmp_path):
     """`types` is read after the stack: a row declares the occasion column categorical, a
     column the wide table never had."""
-    wide = urlSource(WIDE_URL, WIDE)
+    wide = url_source(WIDE_URL, WIDE)
     loader = Loader(tmp_path, fetch=Server({WIDE_URL: WIDE}))
     stack = Stack(varying={'bdi': ('bdi.2m', 'bdi.4m')}, timevar='time', times=('2', '4'), idvar='subject')  # fmt: skip
     table = loader.load(wide, 'bdi.csv', stack=stack, types={'time': 'categorical'})
@@ -401,7 +401,7 @@ def test_a_declared_missing_code_reads_as_missing_in_its_column_alone(tmp_path):
     """A source may write a missing value as an ordinary one, which the row declares per column
     (#210): rabe_hesketh's postnatal.dta holds -9 in its depression scores. The same value in
     a column that declares no code stays a measurement, here a change score of -9."""
-    wide = urlSource(WIDE_URL, WIDE)
+    wide = url_source(WIDE_URL, WIDE)
     loader = Loader(tmp_path, fetch=Server({WIDE_URL: WIDE}))
     missing = {'pre': ('-9',), 'dep1': ('-9',), 'dep2': ('-9',)}
     table = loader.load(wide, 'coded.csv', missing=missing)
@@ -414,7 +414,7 @@ def test_a_declared_missing_code_reads_as_missing_in_its_column_alone(tmp_path):
 def test_a_declared_text_among_numbers_reads_as_missing_and_the_column_as_numbers(tmp_path):
     """uci_349's scores hold `?` where none was recorded, so the column arrives as text: the
     code is read as missing before the types, and the column declared continuous is numeric."""
-    wide = urlSource(WIDE_URL, WIDE)
+    wide = url_source(WIDE_URL, WIDE)
     loader = Loader(tmp_path, fetch=Server({WIDE_URL: WIDE}))
     table = loader.load(wide, 'coded.csv', types={'score': 'continuous'}, missing={'score': ('?',)})
     assert table['score'].dtype.kind == 'f'
@@ -424,7 +424,7 @@ def test_a_declared_text_among_numbers_reads_as_missing_and_the_column_as_number
 def test_a_missing_code_names_the_long_forms_column(tmp_path):
     """`missing` is read after the stack, as `types` is: one entry for the measure stands for
     every occasion's column, as R2MLwiN's reading1 needs for its six reading scores."""
-    wide = urlSource(WIDE_URL, WIDE)
+    wide = url_source(WIDE_URL, WIDE)
     loader = Loader(tmp_path, fetch=Server({WIDE_URL: WIDE}))
     stack = Stack(varying={'dep': ('dep1', 'dep2')}, timevar='visit', times=('1', '2'), idvar='subject')  # fmt: skip
     table = loader.load(wide, 'coded.csv', stack=stack, missing={'dep': ('-9',)})
@@ -435,7 +435,7 @@ def test_a_missing_code_names_the_long_forms_column(tmp_path):
 def test_a_missing_code_is_read_in_a_column_named_self(tmp_path):
     """leder_2020's ratings of oneself are a column `self`, a name a keyword argument of pandas'
     `assign` cannot carry."""
-    wide = urlSource(WIDE_URL, WIDE)
+    wide = url_source(WIDE_URL, WIDE)
     loader = Loader(tmp_path, fetch=Server({WIDE_URL: WIDE}))
     table = loader.load(wide, 'coded.csv', missing={'self': ('-9',)})
     assert table['self'].isna().tolist() == [False, True, False]
@@ -455,7 +455,7 @@ def test_git_source_is_fetched_as_an_archive_at_its_revision(tmp_path):
     """A repository pinned to a revision comes as GitHub's archive tarball of that revision, so
     one fetch serves every file and README; the pinned path narrows the objects to its folder."""
     loader = Loader(tmp_path, fetch=Server({EXAMPLE_ARCHIVE: EXAMPLE}))
-    objects = objectsByName(loader, EXAMPLE_GIT)
+    objects = objects_by_name(loader, EXAMPLE_GIT)
     assert set(objects) == {'data/radon.csv'}
     assert census(objects['data/radon.csv']) == ('data/radon.csv', 'pandas', 5, 3)
 
@@ -463,9 +463,9 @@ def test_git_source_is_fetched_as_an_archive_at_its_revision(tmp_path):
 def test_url_without_a_suffix_is_saved_under_the_file_the_frame_names(tmp_path):
     """figshare and OSF serve a file from a URL whose path has no suffix, so the frame says
     what the download is (`file`); the object is named after it and read by that suffix."""
-    schools = urlSource(SCHOOLS_URL, SCHOOLS, file='schools.csv')
+    schools = url_source(SCHOOLS_URL, SCHOOLS, file='schools.csv')
     loader = Loader(tmp_path, fetch=Server({SCHOOLS_URL: SCHOOLS}))
-    assert set(objectsByName(loader, schools)) == {'schools.csv'}
+    assert set(objects_by_name(loader, schools)) == {'schools.csv'}
     table = loader.load(schools, 'schools.csv')
     assert list(table['school']) == ['A', 'B', 'A', 'C', 'B']
 
@@ -473,9 +473,9 @@ def test_url_without_a_suffix_is_saved_under_the_file_the_frame_names(tmp_path):
 def test_arrow_files_in_a_tarball_from_a_suffixless_url_load(tmp_path):
     """MixedModels.jl ships its datasets as one OSF tarball of Arrow files; the frame names the
     download `datasets.tar.gz`, which is extracted, and each `.arrow` is an object."""
-    datasets = urlSource(DATASETS_URL, DATASETS, file='datasets.tar.gz')
+    datasets = url_source(DATASETS_URL, DATASETS, file='datasets.tar.gz')
     loader = Loader(tmp_path, fetch=Server({DATASETS_URL: DATASETS}))
-    objects = objectsByName(loader, datasets)
+    objects = objects_by_name(loader, datasets)
     assert set(objects) == {'kb07.arrow'}
     table = loader.load(datasets, 'kb07.arrow')
     assert list(table['subj']) == ['S1', 'S1', 'S2', 'S2']
@@ -486,7 +486,7 @@ def test_a_url_its_host_refuses_loads_from_its_mirror_under_the_same_pin(tmp_pat
     host is asked first, the mirror after, and the mirror's file must carry the pinned digest."""
     mirror = 'https://github.com/acme/mixedbench/releases/download/mirror-1/schools.csv'
     server = Server({mirror: SCHOOLS})
-    schools = urlSource(SCHOOLS_URL, SCHOOLS, file='schools.csv', mirror=mirror)
+    schools = url_source(SCHOOLS_URL, SCHOOLS, file='schools.csv', mirror=mirror)
     table = Loader(tmp_path, fetch=server).load(schools, 'schools.csv')
     assert list(table['school']) == ['A', 'B', 'A', 'C', 'B']
     assert server.asked == [SCHOOLS_URL, mirror]
@@ -501,7 +501,7 @@ def test_a_git_object_is_fetched_alone_from_its_raw_url(tmp_path):
     """With the manifest, a git object is one file at the pinned revision, never the
     repository archive (pymc-examples is 1 GB for a few csv); the cache serves it after."""
     server = Server({RADON_URL: RADON, EXAMPLE_ARCHIVE: EXAMPLE})
-    manifest = {(EXAMPLE_GIT, 'data/radon.csv'): manifestRow('data/radon.csv', RADON)}
+    manifest = {(EXAMPLE_GIT, 'data/radon.csv'): manifest_row('data/radon.csv', RADON)}
     table = Loader(tmp_path, fetch=server, manifest=manifest).load(EXAMPLE_GIT, 'data/radon.csv')
     assert list(table['county']) == ['Anoka', 'Anoka', 'Clay', 'Clay', 'Clay']
     Loader(tmp_path, fetch=server, manifest=manifest).load(EXAMPLE_GIT, 'data/radon.csv')
@@ -511,7 +511,7 @@ def test_a_git_object_is_fetched_alone_from_its_raw_url(tmp_path):
 def test_a_git_file_name_with_spaces_is_quoted_in_its_raw_url(tmp_path):
     """ROS keeps `HDI/data/state vote and income, 68-00.dta`; a URL cannot carry the spaces."""
     quoted = 'https://raw.githubusercontent.com/acme/example/c0ffee1/data/radon%20by%20county.csv'
-    row = manifestRow('data/radon by county.csv', RADON)
+    row = manifest_row('data/radon by county.csv', RADON)
     manifest = {(EXAMPLE_GIT, 'data/radon by county.csv'): row}
     loader = Loader(tmp_path, fetch=Server({quoted: RADON}), manifest=manifest)
     assert len(loader.load(EXAMPLE_GIT, 'data/radon by county.csv')) == 5
@@ -521,7 +521,7 @@ def test_a_file_differing_from_its_manifest_checksum_is_refused(tmp_path):
     """A per-file fetch keeps the fetch-only guarantee only if every file is checked against
     the digest the package ships, on cache hits too, where a tampered file would sit."""
     server = Server({RADON_URL: RADON})
-    good = {(EXAMPLE_GIT, 'data/radon.csv'): manifestRow('data/radon.csv', RADON)}
+    good = {(EXAMPLE_GIT, 'data/radon.csv'): manifest_row('data/radon.csv', RADON)}
     bad = {(EXAMPLE_GIT, 'data/radon.csv'): ManifestRow('data/radon.csv', '0' * 64)}
     Loader(tmp_path, fetch=server, manifest=good).load(EXAMPLE_GIT, 'data/radon.csv')
     with pytest.raises(ValueError, match='checksum'):
@@ -531,12 +531,12 @@ def test_a_file_differing_from_its_manifest_checksum_is_refused(tmp_path):
 def test_a_cran_or_url_archive_object_loads_its_file_from_the_extracted_tree(tmp_path):
     """A CRAN tarball or a deposit zip comes whole (its digest is the pin) and is extracted
     whole, as on the enumerate path; the manifest's file is then checked and read alone."""
-    pets = tarMember(TARBALL, 'fixture/data/pets.rda')
-    deposit = urlSource(DEPOSIT_URL, DEPOSIT)
+    pets = tar_member(TARBALL, 'fixture/data/pets.rda')
+    deposit = url_source(DEPOSIT_URL, DEPOSIT)
     schools = zipfile.ZipFile(io.BytesIO(DEPOSIT)).read('deposit/data/schools.csv')
     manifest = {
-        (FIXTURE, 'pets'): manifestRow('data/pets.rda', pets),
-        (deposit, 'data/schools.csv'): manifestRow('data/schools.csv', schools),
+        (FIXTURE, 'pets'): manifest_row('data/pets.rda', pets),
+        (deposit, 'data/schools.csv'): manifest_row('data/schools.csv', schools),
     }
     server = Server({CURRENT: TARBALL, DEPOSIT_URL: DEPOSIT})
     loader = Loader(tmp_path, fetch=server, manifest=manifest)
@@ -549,18 +549,18 @@ def test_a_cran_or_url_archive_object_loads_its_file_from_the_extracted_tree(tmp
 # ==============================================================================================
 
 
-def _httpError(code: int) -> urllib.error.HTTPError:
+def _http_error(code: int) -> urllib.error.HTTPError:
     return urllib.error.HTTPError('u', code, 'Error', {}, None)
 
 
 @pytest.mark.parametrize(
     'errors',
     [
-        pytest.param([_httpError(429)], id='osf_answers_a_burst_with_429'),
-        pytest.param([_httpError(403)], id='osf_answers_a_burst_with_403'),
+        pytest.param([_http_error(429)], id='osf_answers_a_burst_with_429'),
+        pytest.param([_http_error(403)], id='osf_answers_a_burst_with_403'),
         pytest.param([TimeoutError('The read operation timed out')], id='osf_stalls_a_read'),
         pytest.param(
-            [_httpError(522)] * 4, id='cloudflare_answers_522_while_stata_press_times_out'
+            [_http_error(522)] * 4, id='cloudflare_answers_522_while_stata_press_times_out'
         ),
     ],
 )

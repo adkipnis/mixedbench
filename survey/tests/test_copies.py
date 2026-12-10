@@ -28,7 +28,7 @@ def _measures(rng: np.random.Generator, n: int) -> dict[str, np.ndarray]:
     }
 
 
-def _groupedTable(rng: np.random.Generator) -> pd.DataFrame:
+def _grouped_table(rng: np.random.Generator) -> pd.DataFrame:
     """Five to ten schools of four to eight pupils: a score and a covariate of four significant
     digits, a school label of six letters."""
     m = int(rng.integers(5, 11))
@@ -37,7 +37,7 @@ def _groupedTable(rng: np.random.Generator) -> pd.DataFrame:
     return pd.DataFrame({'school': np.repeat(_labels(rng, m), sizes), **_measures(rng, n)})
 
 
-def _disguisedCopy(table: pd.DataFrame, rng: np.random.Generator) -> TablePair:
+def _disguised_copy(table: pd.DataFrame, rng: np.random.Generator) -> TablePair:
     """The table renamed, its columns reversed and its rows shuffled, the numbers stored as
     float32, a pupil number added and the school label recoded as an integer, as plm Males
     recodes wooldridge wagepan."""
@@ -65,7 +65,7 @@ def _unrelated(table: pd.DataFrame, rng: np.random.Generator) -> TablePair:
     return table, other
 
 
-def _bareCopy(table: pd.DataFrame, rng: np.random.Generator) -> TablePair:
+def _bare_copy(table: pd.DataFrame, rng: np.random.Generator) -> TablePair:
     """School codes and grades, no distinctive value, renamed and shuffled: the equal row count
     and column cardinalities find it, as they found 85 of the 469 copies confirmed before #168
     (nlme's tables in MEMSS among them)."""
@@ -77,16 +77,16 @@ def _bareCopy(table: pd.DataFrame, rng: np.random.Generator) -> TablePair:
 @pytest.mark.parametrize(
     'disguise, paired',
     [
-        pytest.param(_disguisedCopy, True, id='a renamed, reordered, recoded copy with an extra column pairs'),
+        pytest.param(_disguised_copy, True, id='a renamed, reordered, recoded copy with an extra column pairs'),
         pytest.param(_unrelated, False, id='an unrelated table of the same rows and columns does not pair'),
         pytest.param(_half, False, id='a table of under four fifths of the rows does not pair'),
-        pytest.param(_bareCopy, True, id='a copy without distinctive values pairs by its row count and cardinalities'),
+        pytest.param(_bare_copy, True, id='a copy without distinctive values pairs by its row count and cardinalities'),
     ],
 )  # fmt: skip
 @settings(max_examples=50, deadline=None)
 @given(seed=st.integers(0, 2**32 - 1))
 def test_two_tables_pair_when_one_may_be_a_copy_of_the_other(disguise, paired, seed):
     rng = np.random.default_rng(seed)
-    left, right = disguise(_groupedTable(rng), rng)
-    pairs = copies.findPairs({A: copies.profileTable(left), B: copies.profileTable(right)})
+    left, right = disguise(_grouped_table(rng), rng)
+    pairs = copies.find_pairs({A: copies.profile_table(left), B: copies.profile_table(right)})
     assert pairs == ([(A, B)] if paired else [])

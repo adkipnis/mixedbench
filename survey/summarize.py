@@ -14,11 +14,11 @@ from string import Template
 import pandas as pd
 import yaml
 from columns import COLUMN_STATISTICS
-from dimensions import CONDITIONS, pickObserved
+from dimensions import CONDITIONS, pick_observed
 from fits import FACTOR_STATISTICS, FIT_STATISTICS, ROW_STATISTICS
 from flat import CHECKS, NOT_FLAT, HandCheck
 from groups import COLUMN_FACTOR_STATISTICS
-from mixedbench.registry.row import readCsv
+from mixedbench.registry.row import read_csv
 from pairs import FACTOR_PAIR_STATISTICS
 from schema import TIERS
 
@@ -76,28 +76,28 @@ K_TAIL = 10  # the summary's K table pools the levels above this (the columns ru
 class Summarizer:
     def __init__(self, root: Path, survey: Path) -> None:
         self.root, self.survey = Path(root), Path(survey)  # the registry folder, the survey's
-        self.registry = readCsv(self.root / 'registry.csv')
-        self.excluded = readCsv(self.root / 'excluded.csv')
+        self.registry = read_csv(self.root / 'registry.csv')
+        self.excluded = read_csv(self.root / 'excluded.csv')
         measured = FACTOR_AXES + tuple(ROW_AXES.values()) + CONDITIONS
-        self.dimensions = self.numeric(readCsv(self.root / 'dimensions.csv'), measured)
-        self.columns = self.numeric(readCsv(self.root / 'columns.csv'), ('K', *COLUMN_STATISTICS))
-        column_factors = readCsv(self.root / 'column_factors.csv')
+        self.dimensions = self.numeric(read_csv(self.root / 'dimensions.csv'), measured)
+        self.columns = self.numeric(read_csv(self.root / 'columns.csv'), ('K', *COLUMN_STATISTICS))
+        column_factors = read_csv(self.root / 'column_factors.csv')
         self.column_factors = self.numeric(column_factors, COLUMN_FACTOR_STATISTICS)
-        self.pairs = self.numeric(readCsv(self.root / 'factor_pairs.csv'), FACTOR_PAIR_STATISTICS)
-        self.fits = self.numeric(readCsv(self.root / 'fits.csv'), FIT_STATISTICS)
+        self.pairs = self.numeric(read_csv(self.root / 'factor_pairs.csv'), FACTOR_PAIR_STATISTICS)
+        self.fits = self.numeric(read_csv(self.root / 'fits.csv'), FIT_STATISTICS)
         self.fitted = self.fits.drop_duplicates(['source', 'object', 'model_index'])  # per row
-        responses = readCsv(self.root / 'responses.csv')
+        responses = read_csv(self.root / 'responses.csv')
         self.responses = self.numeric(responses, ('K', *COLUMN_STATISTICS))
         self.rows = self.dimensions.drop_duplicates(['source', 'object', 'model_index'])
         self.modeled = self.columns[self.columns['in_model'] == 'yes']
         self.categoricals = self.modeled[self.modeled['type'].isin(CATEGORICAL_TYPES)]
-        self.flat = self.numeric(readCsv(self.root / 'flat.csv'), FLAT_TABLE_AXES)
-        flat_columns = readCsv(self.root / 'flat_columns.csv')
+        self.flat = self.numeric(read_csv(self.root / 'flat.csv'), FLAT_TABLE_AXES)
+        flat_columns = read_csv(self.root / 'flat_columns.csv')
         self.flat_columns = self.numeric(flat_columns, ('K', *COLUMN_STATISTICS))
         self.flat_categoricals = self.flat_columns[
             self.flat_columns['type'].isin(CATEGORICAL_TYPES)
         ]
-        flat_responses = readCsv(self.root / 'flat_response_statistics.csv')
+        flat_responses = read_csv(self.root / 'flat_response_statistics.csv')
         self.flat_responses = self.numeric(flat_responses, ('K', *COLUMN_STATISTICS))
 
     def flush(self) -> None:
@@ -124,20 +124,20 @@ class Summarizer:
         axes |= {axis: self.axis(self.fitted, axis) for axis in ROW_STATISTICS}
         axes |= {axis: self.axis(self.fits, axis) for axis in FACTOR_STATISTICS}
         axes |= {axis: self.axis(self.responses, column) for axis, column in RESPONSE_AXES.items()}
-        for axis, values in self.collectFlatValues().items():
-            axes[axis]['flat'] = self.quantilesOf(values)
+        for axis, values in self.collect_flat_values().items():
+            axes[axis]['flat'] = self.quantiles_of(values)
         return {
             'n_rows': len(self.registry),
             'n_objects': len(self.registry.drop_duplicates(['source', 'object'])),
             'n_factor_rows': len(self.dimensions),
             'axes': axes,
-            'imbalance': {'balanced_share': self.balancedShare()},
+            'imbalance': {'balanced_share': self.balanced_share()},
             'shares': {
                 'covariate_type': self.shares(self.modeled['type']),
                 'level': self.shares(self.modeled['level']),
                 'relation': self.shares(self.dimensions['relation']),
                 'pair_relation': self.shares(self.pairs['relation']),
-                'superior': self.shares(self.findSuperiorSides()),
+                'superior': self.shares(self.find_superior_sides()),
                 'response_type': self.shares(self.registry['response_type']),
                 'reader': self.shares(self.registry['reader']),
                 'published_model': self.shares(self.registry['published_model']),
@@ -145,7 +145,7 @@ class Summarizer:
                 'flat_column_type': self.shares(self.flat_columns['type']),
             },
             'k_distribution': {int(k): v for k, v in self.shares(self.categoricals['K']).items()},
-            'implied_columns': self.impliedColumns(),
+            'implied_columns': self.implied_columns(),
         }
 
     @staticmethod
@@ -154,14 +154,14 @@ class Summarizer:
         tiers = [t for t in TIERS if (frame['tier'] == t).any()]
         without_agridat = frame.loc[frame['source'] != HEAVY_SOURCE, column]
         return {
-            'pooled': Summarizer.quantilesOf(frame[column]),
+            'pooled': Summarizer.quantiles_of(frame[column]),
             'tiers': {
-                t: Summarizer.quantilesOf(frame.loc[frame['tier'] == t, column]) for t in tiers
+                t: Summarizer.quantiles_of(frame.loc[frame['tier'] == t, column]) for t in tiers
             },
-            'without_agridat': Summarizer.quantilesOf(without_agridat),
+            'without_agridat': Summarizer.quantiles_of(without_agridat),
         }
 
-    def collectFlatValues(self) -> dict[str, pd.Series]:
+    def collect_flat_values(self) -> dict[str, pd.Series]:
         """The flat sample's values of each axis both samples share: a size or design axis once
         per flat table, K once per categorical flat column, a column statistic once per flat
         column, a response axis once per named flat response."""
@@ -172,7 +172,7 @@ class Summarizer:
         return values
 
     @staticmethod
-    def quantilesOf(values: pd.Series) -> dict:
+    def quantiles_of(values: pd.Series) -> dict:
         values = pd.Series(values).dropna()
         out = {'n': len(values), 'min': Summarizer.quantile(values, 0)}
         out |= {k: Summarizer.quantile(values, q) for k, q in LEVELS.items()}
@@ -181,14 +181,14 @@ class Summarizer:
 
     @staticmethod
     def quantile(values: pd.Series, q: float) -> int | float:
-        v = pickObserved(values, q)
+        v = pick_observed(values, q)
         return v if isinstance(v, int) else round(v, 4)
 
-    def balancedShare(self) -> float:
+    def balanced_share(self) -> float:
         """Share of grouping factors whose allocation is balanced (α infinite)."""
         return round(float((self.dimensions['alpha'] == float('inf')).mean()), 3)
 
-    def findSuperiorSides(self) -> pd.Series:
+    def find_superior_sides(self) -> pd.Series:
         """Which factor of each nested pair holds whole groups of the other:
         `factor_a`, `factor_b`, or `none` when the two partition the rows alike."""
         nested = self.pairs[self.pairs['relation'] == 'nested']
@@ -202,7 +202,7 @@ class Summarizer:
         counts = values.value_counts()
         return {k: round(n / len(values), 3) for k, n in counts.items()}
 
-    def impliedColumns(self) -> dict:
+    def implied_columns(self) -> dict:
         """Expected design columns of a model with T terms under the observed categorical share c
         and mean k − 1: T (c (k − 1) + (1 − c)), one column per non-categorical term."""
         share = float(self.modeled['type'].isin(CATEGORICAL_TYPES).mean())
@@ -236,58 +236,58 @@ class Summarizer:
         axes = quantiles['axes']
         for axis in (*FACTOR_AXES, *ROW_AXES, 'K'):
             placeholder = f'table_{PLACEHOLDERS.get(axis, axis)}'
-            fields[placeholder] = self.renderAxisTable(axis, axes[axis], practice)
+            fields[placeholder] = self.render_axis_table(axis, axes[axis], practice)
         fields |= {
-            'table_conditions': self.renderStatisticTable(CONDITIONS, axes),
-            'table_column_statistics': self.renderStatisticTable(COLUMN_STATISTICS, axes),
-            'table_column_factor_statistics': self.renderStatisticTable(
+            'table_conditions': self.render_statistic_table(CONDITIONS, axes),
+            'table_column_statistics': self.render_statistic_table(COLUMN_STATISTICS, axes),
+            'table_column_factor_statistics': self.render_statistic_table(
                 COLUMN_FACTOR_STATISTICS, axes
             ),
-            'table_pair_statistics': self.renderStatisticTable(FACTOR_PAIR_STATISTICS, axes),
-            'table_fit_statistics': self.renderStatisticTable(FIT_STATISTICS, axes),
-            'table_response_statistics': self.renderStatisticTable(tuple(RESPONSE_AXES), axes),
-            'table_status': self.renderShareTable(self.fitted['status'], 'status'),
-            'table_pair_relation': self.renderShareTable(self.pairs['relation'], 'pair relation'),
-            'table_superior': self.renderShareTable(self.findSuperiorSides(), 'superior'),
-            'table_relation': self.renderShareTable(self.dimensions['relation'], 'relation'),
-            'table_covariate_type': self.renderShareTable(self.modeled['type'], 'covariate type'),
-            'table_level': self.renderShareTable(self.modeled['level'], 'level'),
-            'table_k_distribution': self.renderShareTable(self.kBucketed(), 'K'),
-            'table_response_type': self.renderShareTable(
+            'table_pair_statistics': self.render_statistic_table(FACTOR_PAIR_STATISTICS, axes),
+            'table_fit_statistics': self.render_statistic_table(FIT_STATISTICS, axes),
+            'table_response_statistics': self.render_statistic_table(tuple(RESPONSE_AXES), axes),
+            'table_status': self.render_share_table(self.fitted['status'], 'status'),
+            'table_pair_relation': self.render_share_table(self.pairs['relation'], 'pair relation'),
+            'table_superior': self.render_share_table(self.find_superior_sides(), 'superior'),
+            'table_relation': self.render_share_table(self.dimensions['relation'], 'relation'),
+            'table_covariate_type': self.render_share_table(self.modeled['type'], 'covariate type'),
+            'table_level': self.render_share_table(self.modeled['level'], 'level'),
+            'table_k_distribution': self.render_share_table(self.k_bucketed(), 'K'),
+            'table_response_type': self.render_share_table(
                 self.registry['response_type'], 'response type'
             ),
-            'table_reader': self.renderShareTable(self.registry['reader'], 'reader'),
-            'table_published_model': self.renderShareTable(
+            'table_reader': self.render_share_table(self.registry['reader'], 'reader'),
+            'table_published_model': self.render_share_table(
                 self.registry['published_model'], 'published'
             ),
-            'tier_d': self.tierD(),
-            'flat_corpus': self.renderFlatCorpus(),
-            'table_flat_column_type': self.renderShareTable(
+            'tier_d': self.tier_d(),
+            'flat_corpus': self.render_flat_corpus(),
+            'table_flat_column_type': self.render_share_table(
                 self.flat_columns['type'], 'column type'
             ),
-            'table_flat_statistics': self.renderStatisticTable(
+            'table_flat_statistics': self.render_statistic_table(
                 ('condition_all', *COLUMN_STATISTICS), axes, 'flat'
             ),
-            'table_flat_response_statistics': self.renderStatisticTable(
+            'table_flat_response_statistics': self.render_statistic_table(
                 tuple(RESPONSE_AXES), axes, 'flat'
             ),
         }
         return Template(TEMPLATE.read_text()).substitute(fields)
 
-    def kBucketed(self) -> pd.Series:
+    def k_bucketed(self) -> pd.Series:
         """K as the summary table shows it: every level count up to the columns rule's 10, the
         long tail (declared factors of dozens of levels) as one `11+` row."""
         k = self.categoricals['K'].astype(int)
         return k.astype(str).where(k <= K_TAIL, f'{K_TAIL + 1}+')
 
-    def tierD(self) -> str:
+    def tier_d(self) -> str:
         """The deposit-level loss of Tier D (#26) as bullets: the links of `deposit_files.csv`
         by status, the listed files by role, the data files not pulled by reason, the objects
         excluded by reason, and the papers that reached the registry."""
         file = self.survey / 'deposit_files.csv'
         if not file.exists():
             return 'Tier D not pulled.'
-        files = readCsv(file)
+        files = read_csv(file)
         links = files.drop_duplicates(['paper_id', 'link'])
         listed = files[files['file'] != '']
         data = listed[listed['role'] == 'data']
@@ -302,20 +302,20 @@ class Summarizer:
             f'- Papers with a registry row: {papers.nunique()}, over {len(registered)} rows.',
         ])  # fmt: skip
 
-    def renderFlatCorpus(self) -> str:
+    def render_flat_corpus(self) -> str:
         """The flat sample's tables by stratum and tier, the frame's read tables the screen
         flagged, the tables the response reading found not flat, the verdicts by kind, the share
         of the hand sample that stood, the tables that name a response and the shares of the
         response check and its recheck."""
-        screen = readCsv(self.survey / 'flat_screen.csv')
+        screen = read_csv(self.survey / 'flat_screen.csv')
         read = screen[screen['stratum'] == 'read']
         flagged = read[read['flagged'] == 'yes']
-        responses = readCsv(self.survey / 'flat_responses.csv')
+        responses = read_csv(self.survey / 'flat_responses.csv')
         not_flat = responses['evidence'].str.startswith(NOT_FLAT).sum()
-        verdicts = self.counted(readCsv(self.survey / 'flat_verdicts.csv')['verdict'])
-        hand = self.readAgreement(CHECKS['verdict'])
-        check = self.readAgreement(CHECKS['response'])
-        recheck = self.readAgreement(CHECKS['recheck'])
+        verdicts = self.counted(read_csv(self.survey / 'flat_verdicts.csv')['verdict'])
+        hand = self.read_agreement(CHECKS['verdict'])
+        check = self.read_agreement(CHECKS['response'])
+        recheck = self.read_agreement(CHECKS['recheck'])
         named = (self.flat['response'] != 'none').sum()
         strata = self.counted(self.flat['stratum'])
         tiers = self.counted(self.flat['tier'])
@@ -326,12 +326,12 @@ class Summarizer:
             f'{named} of the {len(self.flat)} tables name a response; the response check of {check["tables"]} tables stood at {check["stood"]}, its recheck of {recheck["tables"]} `none` tables at {recheck["stood"]}.',
         ])  # fmt: skip
 
-    def readAgreement(self, check: HandCheck) -> pd.Series:
+    def read_agreement(self, check: HandCheck) -> pd.Series:
         """A hand check's tables and the share of them that stood, over all its strata."""
-        return readCsv(self.survey / check.AGREEMENT).set_index('stratum').loc['all']
+        return read_csv(self.survey / check.AGREEMENT).set_index('stratum').loc['all']
 
     @staticmethod
-    def renderAxisTable(axis: str, block: dict, practice: dict) -> str:
+    def render_axis_table(axis: str, block: dict, practice: dict) -> str:
         """Rows pooled, per tier, without agridat and, where the axis has one, the flat sample's;
         the pooled row ends with the practice column."""
         head = f'| {axis} | ' + ' | '.join(QUANTILE_KEYS) + ' | practice |'
@@ -340,29 +340,31 @@ class Summarizer:
         rows['without agridat'] = block['without_agridat']
         if 'flat' in block:
             rows['flat'] = block['flat']
-        last = {'pooled': Summarizer.cell(Summarizer.practiceP90(axis, practice))}
+        last = {'pooled': Summarizer.cell(Summarizer.practice_p90(axis, practice))}
         lines = [head, '|' + '---|' * (len(QUANTILE_KEYS) + 2)]
         for name, q in rows.items():
-            cells = Summarizer.renderQuantileCells(q)
+            cells = Summarizer.render_quantile_cells(q)
             lines.append(f'| {name} | {cells} | {last.get(name, "")} |')
         return '\n'.join(lines)
 
     @staticmethod
-    def renderQuantileCells(quantiles: dict) -> str:
+    def render_quantile_cells(quantiles: dict) -> str:
         return ' | '.join(Summarizer.cell(quantiles[k]) for k in QUANTILE_KEYS)
 
     @staticmethod
-    def renderStatisticTable(statistics: tuple[str, ...], axes: dict, split: str = 'pooled') -> str:
+    def render_statistic_table(
+        statistics: tuple[str, ...], axes: dict, split: str = 'pooled'
+    ) -> str:
         """One row per statistic, the quantiles of one split as columns, pooled unless named."""
         head = '| statistic | ' + ' | '.join(QUANTILE_KEYS) + ' |'
         lines = [head, '|' + '---|' * (len(QUANTILE_KEYS) + 1)]
         for statistic in statistics:
-            cells = Summarizer.renderQuantileCells(axes[statistic][split])
+            cells = Summarizer.render_quantile_cells(axes[statistic][split])
             lines.append(f'| {statistic} | {cells} |')
         return '\n'.join(lines)
 
     @staticmethod
-    def practiceP90(axis: str, practice: dict) -> int | float | None:
+    def practice_p90(axis: str, practice: dict) -> int | float | None:
         if axis not in PRACTICE_AXES:
             return None
         values = [practice[f]['p90'][PRACTICE_AXES[axis]] for f in PRACTICE_FAMILIES]
@@ -372,7 +374,7 @@ class Summarizer:
         return max(values)
 
     @staticmethod
-    def renderShareTable(values: pd.Series, label: str) -> str:
+    def render_share_table(values: pd.Series, label: str) -> str:
         counts = values.value_counts()
         rows = [f'| {k} | {n} | {n / len(values):.0%} |' for k, n in counts.items()]
         return '\n'.join([f'| {label} | n | share |', '|---|---|---|', *rows])

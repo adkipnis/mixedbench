@@ -9,21 +9,21 @@ from pathlib import Path
 import pytest
 from mixedbench import registry
 from mixedbench.contract import Problem, materialize
-from mixedbench.registry.row import Row, readCsv
+from mixedbench.registry.row import Row, read_csv
 
 CANDIDATES = Path(__file__).parents[1] / 'suite' / '1.1' / 'candidates.csv'
 SEED = 0
 SUBSET = 20
 
 
-def rowsById() -> dict[str, Row]:
+def rows_by_id() -> dict[str, Row]:
     return {row.id: row for row in registry.rows()}
 
 
 @pytest.mark.network
 def test_a_seeded_subset_of_the_candidates_rebuilds_to_its_hashes(tmp_path: Path) -> None:
-    rows = rowsById()
-    subset = readCsv(CANDIDATES).sample(SUBSET, random_state=SEED)
+    rows = rows_by_id()
+    subset = read_csv(CANDIDATES).sample(SUBSET, random_state=SEED)
     tables = registry.Tables(tmp_path)
     rebuilt = {}
     for id in subset['id']:

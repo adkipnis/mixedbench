@@ -29,7 +29,7 @@ class Frame:
         return (self.labels.index(key[0]), key[1])
 
 
-def readFrame(root: Path) -> Frame:
+def read_frame(root: Path) -> Frame:
     file = yaml.safe_load((root / 'sources.yaml').read_text())
     tiers, sources, caps, licenses = {}, {}, {}, {}
     for tier, entries in file['tiers'].items():

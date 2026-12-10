@@ -21,9 +21,9 @@ pipeline:
 the registry's rows
 -> refused by hand decision                    REFUSED
 -> refused as nonlinear by its notes' marker   NONLINEAR
--> the loaded table, or a failure              loadTable
+-> the loaded table, or a failure              load_table
 -> the problem, or refused by the contract     Problem.build
--> refused with no more rows than columns      Problem.measureDimensions
+-> refused with no more rows than columns      Problem.measure_dimensions
 -> materialized, its candidate                 _candidate
 -> the candidate list and the refusals         Admitted.write
 
@@ -43,7 +43,7 @@ from typing import Literal
 import pandas as pd
 from mixedbench import registry
 from mixedbench.contract import Dimensions, Problem, Refused, materialize
-from mixedbench.registry.row import Row, joinList, writeCsv
+from mixedbench.registry.row import Row, join_list, write_csv
 
 # =====================================================================================
 # the hand decisions
@@ -348,9 +348,9 @@ class Admitted:
     def write(self, dir: Path) -> None:
         """The candidate list and the refusals with their reasons, both in registry order."""
         dir.mkdir(parents=True, exist_ok=True)
-        writeCsv(self.candidates, dir / 'candidates.csv')
+        write_csv(self.candidates, dir / 'candidates.csv')
         refused = pd.DataFrame(self.refused.items(), columns=['id', 'reason'])
-        writeCsv(refused, dir / 'refused.csv')
+        write_csv(refused, dir / 'refused.csv')
 
     def report(self, top: int = 10) -> str:
         """The refusals, the failures, and the `top` candidates by dropped share, largest first:
@@ -372,15 +372,15 @@ class Admission:
     def __init__(
         self,
         rows: list[Row],
-        loadTable: Callable[[Row], pd.DataFrame],
+        load_table: Callable[[Row], pd.DataFrame],
         cache: Path,
         refused: dict[str, str] = REFUSED,
         fidelity: dict[str, Fidelity] = FIDELITY,
     ) -> None:
-        """`loadTable` gives a row's loaded table, its `types` declared; `refused` and `fidelity`
+        """`load_table` gives a row's loaded table, its `types` declared; `refused` and `fidelity`
         are the hand decisions by problem id."""
         self.rows = rows
-        self.loadTable = loadTable
+        self.load_table = load_table
         self.cache = cache
         self.refused = refused
         self.fidelity = fidelity
@@ -398,7 +398,7 @@ class Admission:
                 refused[id] = 'nonlinear_model: the documented model is nonlinear in its parameters'
                 continue
             try:
-                table = self.loadTable(row)
+                table = self.load_table(row)
             except Exception as error:  # the loader's verdict, as in the weekly fetch
                 failed[id] = f'{type(error).__name__}: {error}'
                 continue
@@ -407,7 +407,7 @@ class Admission:
             except Refused as refusal:  # the family rule, a table with no complete row (#29)
                 refused[id] = refusal.reason
                 continue
-            dimensions = problem.measureDimensions()
+            dimensions = problem.measure_dimensions()
             if dimensions.n <= dimensions.d:
                 refused[id] = (
                     'saturated_design: no more rows than design columns, '
@@ -430,12 +430,12 @@ class Admission:
             'fidelity': self.fidelity.get(problem.id, ''),
             'n': dimensions.n,
             'd': dimensions.d,
-            'factors': joinList(problem.factors),
+            'factors': join_list(problem.factors),
             'grouping': dimensions.grouping,
-            'm': joinList(dimensions.m),
-            'q': joinList(dimensions.q),
-            'n_i_min': joinList(dimensions.n_i_min),
-            'n_i_max': joinList(dimensions.n_i_max),
+            'm': join_list(dimensions.m),
+            'q': join_list(dimensions.q),
+            'n_i_min': join_list(dimensions.n_i_min),
+            'n_i_max': join_list(dimensions.n_i_max),
         }
 
 

@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from columns import COLUMN_STATISTICS
-from conftest import GENERATED, asOrdered, measuredColumns, parsed, roundedFloats, tables
+from conftest import GENERATED, as_ordered, measured_columns, parsed, rounded_floats, tables
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from measure import Measurer
@@ -60,14 +60,14 @@ def test_the_missing_share_comes_with_the_shape_and_the_shape_counts_present_val
     are all distinct, a unique share of 1, not 13/14."""
     weight = herds['weight'].copy()
     weight[0] = float('nan')
-    shape = columns.measureShape(weight, 'continuous')
+    shape = columns.measure_shape(weight, 'continuous')
     assert (shape['missing_share'], shape['unique_share']) == (0.0714, 1)
 
 
 def test_a_continuous_columns_moments(herds, rows):
     """Weight under model 2 against scipy.stats.skew and kurtosis with bias=False, the
     sample-adjusted G1 and G2. Fourteen rows cannot hold |z| > 4 (at most 13/√14 ≈ 3.47)."""
-    weight = measuredColumns(herds, rows[1]).loc['weight']
+    weight = measured_columns(herds, rows[1]).loc['weight']
     assert (weight['skewness'], weight['excess_kurtosis']) == (0.5207, -0.6651)
     assert weight['outlier_share'] == 0
 
@@ -77,14 +77,14 @@ def test_an_outlier_lies_beyond_four_sample_standard_deviations(herds, rows):
     the 41 others below 0.2 in absolute value; scipy gives G1 6.4398 and G2 41.6368."""
     skewed = pd.concat([herds, herds, herds], ignore_index=True)
     skewed.loc[0, 'weight'] = 5000.0
-    weight = measuredColumns(skewed, rows[1]).loc['weight']
+    weight = measured_columns(skewed, rows[1]).loc['weight']
     assert (weight['skewness'], weight['excess_kurtosis']) == (6.4398, 41.6368)
     assert weight['outlier_share'] == round(1 / 42, 4)
 
 
 def test_a_constant_column_has_no_moments(herds, rows):
     """A constant column has no standard deviation to scale by, so its moments are blank."""
-    dose = measuredColumns(herds.assign(dose=2.5), rows[1]).loc['dose']
+    dose = measured_columns(herds.assign(dose=2.5), rows[1]).loc['dose']
     assert dose['type'] == 'continuous'
     assert dose[['skewness', 'excess_kurtosis', 'outlier_share']].isna().all()
 
@@ -92,13 +92,13 @@ def test_a_constant_column_has_no_moments(herds, rows):
 def test_a_continuous_columns_shares_at_zero_and_at_its_bounds(herds, rows):
     """Weight's minimum and maximum occur once each, zero never. Three weights set to zero
     make zero the minimum, held by three rows. A constant column sits at both bounds."""
-    weight = measuredColumns(herds, rows[1]).loc['weight']
+    weight = measured_columns(herds, rows[1]).loc['weight']
     assert (weight['zero_share'], weight['min_share'], weight['max_share']) == (0, 0.0714, 0.0714)
     zeroed = herds.copy()
     zeroed.loc[:2, 'weight'] = 0.0
-    weight = measuredColumns(zeroed, rows[1]).loc['weight']
+    weight = measured_columns(zeroed, rows[1]).loc['weight']
     assert (weight['zero_share'], weight['min_share']) == (0.2143, 0.2143)
-    dose = measuredColumns(herds.assign(dose=2.5), rows[1]).loc['dose']
+    dose = measured_columns(herds.assign(dose=2.5), rows[1]).loc['dose']
     assert (dose['zero_share'], dose['min_share'], dose['max_share']) == (0, 1, 1)
 
 
@@ -106,14 +106,14 @@ def test_an_ordered_columns_bounds_are_its_lowest_and_highest_levels(herds, rows
     """Parity as an ordered factor: five rows at its lowest level, one at its highest. Its
     zero share reads the levels as loaded: levels 0 to 3 put the five lowest rows at zero,
     and named levels leave it blank."""
-    numbered = herds.assign(parity=asOrdered(herds['parity'], [1, 2, 3, 4]))
-    parity = measuredColumns(numbered, rows[1]).loc['parity']
+    numbered = herds.assign(parity=as_ordered(herds['parity'], [1, 2, 3, 4]))
+    parity = measured_columns(numbered, rows[1]).loc['parity']
     assert (parity['zero_share'], parity['min_share'], parity['max_share']) == (0, 0.3571, 0.0714)
-    fromZero = herds.assign(parity=asOrdered(herds['parity'] - 1, [0, 1, 2, 3]))
-    assert measuredColumns(fromZero, rows[1]).loc['parity', 'zero_share'] == 0.3571
+    from_zero = herds.assign(parity=as_ordered(herds['parity'] - 1, [0, 1, 2, 3]))
+    assert measured_columns(from_zero, rows[1]).loc['parity', 'zero_share'] == 0.3571
     names = ['first', 'second', 'third', 'fourth']
-    named = herds.assign(parity=asOrdered(herds['parity'].map(dict(zip([1, 2, 3, 4], names))), names))  # fmt: skip
-    parity = measuredColumns(named, rows[1]).loc['parity']
+    named = herds.assign(parity=as_ordered(herds['parity'].map(dict(zip([1, 2, 3, 4], names))), names))  # fmt: skip
+    parity = measured_columns(named, rows[1]).loc['parity']
     assert pd.isna(parity['zero_share'])
     assert (parity['min_share'], parity['max_share']) == (0.3571, 0.0714)
 
@@ -123,7 +123,7 @@ def test_unique_and_rare_level_shares(herds, rows):
     smallest held by three rows; sick has two, five rows ill; parity, an integer, has four
     distinct values and no levels; ordered, its smallest level holds a 4 once. A categorical's
     unused level holds no row and is not its rarest."""
-    columns = measuredColumns(herds, rows[1])
+    columns = measured_columns(herds, rows[1])
     shares = columns[['unique_share', 'rare_level_share']]
     assert shares.loc['weight', 'unique_share'] == 1
     assert pd.isna(shares.loc['weight', 'rare_level_share'])
@@ -131,15 +131,15 @@ def test_unique_and_rare_level_shares(herds, rows):
     assert tuple(shares.loc['sick']) == (0.1429, 0.3571)
     assert shares.loc['parity', 'unique_share'] == 0.2857
     assert pd.isna(shares.loc['parity', 'rare_level_share'])
-    numbered = herds.assign(parity=asOrdered(herds['parity'], [1, 2, 3, 4]))
-    assert measuredColumns(numbered, rows[1]).loc['parity', 'rare_level_share'] == 0.0714
+    numbered = herds.assign(parity=as_ordered(herds['parity'], [1, 2, 3, 4]))
+    assert measured_columns(numbered, rows[1]).loc['parity', 'rare_level_share'] == 0.0714
     unused = herds.assign(breed=herds['breed'].cat.add_categories('dexter'))
-    assert measuredColumns(unused, rows[1]).loc['breed', 'rare_level_share'] == 0.2143
+    assert measured_columns(unused, rows[1]).loc['breed', 'rare_level_share'] == 0.2143
 
 
 def test_a_column_missing_on_every_measured_row_has_no_statistic(herds, rows):
     """Eight columns of the registry are missing wherever the response is measured."""
-    empty = measuredColumns(herds.assign(empty=float('nan')), rows[1]).loc['empty']
+    empty = measured_columns(herds.assign(empty=float('nan')), rows[1]).loc['empty']
     assert empty[list(COLUMN_STATISTICS)].isna().all()
 
 
@@ -148,11 +148,11 @@ def test_max_abs_rho_ranks_continuous_binary_and_ordered_columns(herds, rows):
     weight and sick, parity 0.3029 with weight and 0.4864 with sick. Region, breed and feed are
     categoricals of more than two levels and pair with nothing. Ordered, parity ranks by its
     levels, to the same values."""
-    rho = measuredColumns(herds, rows[1])['max_abs_rho']
+    rho = measured_columns(herds, rows[1])['max_abs_rho']
     assert (rho['weight'], rho['sick'], rho['parity']) == (0.6841, 0.6841, 0.4864)
     assert rho[['region', 'breed', 'feed']].isna().all()
-    numbered = herds.assign(parity=asOrdered(herds['parity'], [1, 2, 3, 4]))
-    rho = measuredColumns(numbered, rows[1])['max_abs_rho']
+    numbered = herds.assign(parity=as_ordered(herds['parity'], [1, 2, 3, 4]))
+    rho = measured_columns(numbered, rows[1])['max_abs_rho']
     assert (rho['weight'], rho['sick'], rho['parity']) == (0.6841, 0.6841, 0.4864)
 
 
@@ -164,23 +164,23 @@ def test_max_abs_rho_pairs_over_the_rows_both_columns_observe(herds, rows):
     categorical of more than two levels."""
     unweighed = herds.copy()
     unweighed.loc[0, 'weight'] = float('nan')
-    assert measuredColumns(unweighed, rows[1]).loc['weight', 'max_abs_rho'] == 0.6761
+    assert measured_columns(unweighed, rows[1]).loc['weight', 'max_abs_rho'] == 0.6761
     tested = herds['trials'].where(herds['sick'] == 0).astype(float)
-    rho = measuredColumns(herds.assign(tested=tested, dose=2.5), rows[1])['max_abs_rho']
+    rho = measured_columns(herds.assign(tested=tested, dose=2.5), rows[1])['max_abs_rho']
     assert (rho['tested'], rho['weight'], rho['sick']) == (0.5295, 0.6841, 0.6841)
     assert pd.isna(rho['dose'])
     alone = rows[0] | {'ignore': 'id;cases;trials;parity'}
-    assert pd.isna(measuredColumns(herds, alone).loc['sick', 'max_abs_rho'])
+    assert pd.isna(measured_columns(herds, alone).loc['sick', 'max_abs_rho'])
 
 
 @st.composite
-def gappyColumns(draw: st.DrawFn) -> pd.DataFrame:
+def gappy_columns(draw: st.DrawFn) -> pd.DataFrame:
     """One to six columns over one to forty rows, each complete, with one of two shared patterns
     of gaps or with its own. Values tie often, so a column may be constant where it pairs."""
     n = draw(st.integers(1, 40))
     pattern = st.lists(st.booleans(), min_size=n, max_size=n)
     shared = [[True] * n, draw(pattern), draw(pattern)]
-    value = st.one_of(st.integers(0, 3).map(float), roundedFloats())
+    value = st.one_of(st.integers(0, 3).map(float), rounded_floats())
     columns = {}
     for k in range(draw(st.integers(1, 6))):
         observed = draw(st.one_of(st.sampled_from(shared), pattern))
@@ -189,7 +189,7 @@ def gappyColumns(draw: st.DrawFn) -> pd.DataFrame:
     return pd.DataFrame(columns)
 
 
-def _pandasMaxAbsRho(table: pd.DataFrame) -> pd.Series:
+def _pandas_max_abs_rho(table: pd.DataFrame) -> pd.Series:
     """pandas' loop over pairs, each ranked over the rows both columns observe."""
     rho = table.corr(method='spearman').abs()
     partners = rho.mask(np.eye(len(rho), dtype=bool))  # a column is no partner of itself
@@ -197,13 +197,13 @@ def _pandasMaxAbsRho(table: pd.DataFrame) -> pd.Series:
 
 
 @settings(max_examples=300, deadline=None)
-@given(table=gappyColumns())
+@given(table=gappy_columns())
 def test_max_abs_rho_is_pandas_pairwise_spearman_whatever_the_gaps(table):
-    """measureMaxAbsRho ranks columns that share a pattern of gaps together (#171); it must reach
+    """measure_max_abs_rho ranks columns that share a pattern of gaps together (#171); it must reach
     pandas' values, which rank each pair anew over the rows both observe."""
     continuous = {column: ('continuous', '') for column in table}
-    rho = columns.measureMaxAbsRho(table, continuous)
-    pd.testing.assert_series_equal(rho, _pandasMaxAbsRho(table))
+    rho = columns.measure_max_abs_rho(table, continuous)
+    pd.testing.assert_series_equal(rho, _pandas_max_abs_rho(table))
 
 
 @settings(max_examples=100, deadline=None)
@@ -211,7 +211,7 @@ def test_max_abs_rho_is_pandas_pairwise_spearman_whatever_the_gaps(table):
 def test_shares_and_correlations_lie_in_the_unit_interval_and_no_level_is_above_its_share(table):
     """Whatever the column, a share and an absolute correlation lie in [0, 1] or are blank, and
     the rarest of K levels holds at most 1/K of the rows."""
-    columns = measuredColumns(table, GENERATED)
+    columns = measured_columns(table, GENERATED)
     for share in SHARES:
         values = columns[share].dropna()
         assert values.between(0, 1).all(), share

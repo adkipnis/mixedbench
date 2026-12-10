@@ -3,7 +3,7 @@
 Python writes the table and the model for R, and `lme4.R` fits the formula as written.
 R writes back one fixed set: how the fit ended, the fixed effects with their Wald standard errors,
 the random terms, and the variance components of Nakagawa, Johnson and Schielzeth (2017).
-`buildDesign` reads the same table and formula into the design lme4 fits, without fitting.
+`build_design` reads the same table and formula into the design lme4 fits, without fitting.
 
 pipeline:
 ---------
@@ -13,7 +13,7 @@ a table, a formula and a family
 -> the fit, lme4 checked against its pin           _read
 or
 -> lme4's design, output.json                      lme4.R design
--> the design, lme4 checked against its pin        _readDesign
+-> the design, lme4 checked against its pin        _read_design
 """
 
 from __future__ import annotations
@@ -92,31 +92,31 @@ class Fit:
     def r2_marginal(self) -> float | None:
         if self.sigma2_fixed is None:
             return None
-        return self.sigma2_fixed / self._sumVariances()
+        return self.sigma2_fixed / self._sum_variances()
 
     @property
     def r2_conditional(self) -> float | None:
         if self.sigma2_fixed is None:
             return None
-        return (self.sigma2_fixed + self.sigma2_random) / self._sumVariances()
+        return (self.sigma2_fixed + self.sigma2_random) / self._sum_variances()
 
     @property
     def icc(self) -> dict[str, float]:
-        return self._computeIcc(adjusted=False)
+        return self._compute_icc(adjusted=False)
 
     @property
     def icc_adjusted(self) -> dict[str, float]:
-        return self._computeIcc(adjusted=True)
+        return self._compute_icc(adjusted=True)
 
-    def _computeIcc(self, adjusted: bool) -> dict[str, float]:
+    def _compute_icc(self, adjusted: bool) -> dict[str, float]:
         if self.sigma2_fixed is None:
             return {}
-        total = self._sumVariances()
+        total = self._sum_variances()
         if adjusted:
             total -= self.sigma2_fixed
         return {factor: variance / total for factor, variance in self.variances.items()}
 
-    def _sumVariances(self) -> float:
+    def _sum_variances(self) -> float:
         residual = self.sigma2_residual or 0
         return self.sigma2_fixed + self.sigma2_random + residual + self.sigma2_distribution
 
@@ -152,18 +152,18 @@ def fit(table: pd.DataFrame, formula: str, family: Family, dir: Path, timeout: f
         return Fit('no_formula')
     dir.mkdir(parents=True, exist_ok=True)
     _write(table, {'formula': formula, 'family': family, 'timeout': timeout}, dir)
-    _runR('fit', dir)
+    _run_r('fit', dir)
     return _read(dir)
 
 
-def buildDesign(table: pd.DataFrame, formula: str, family: Family) -> Design:
+def build_design(table: pd.DataFrame, formula: str, family: Family) -> Design:
     """Returns the design lme4 builds from `formula` on `table`, both read as `fit` reads them.
     Raises where lme4 refuses the formula or differs from its pin."""
     with tempfile.TemporaryDirectory() as temporary:
         dir = Path(temporary)
         _write(table, {'formula': formula, 'family': family}, dir)
-        _runR('design', dir)
-        return _readDesign(dir)
+        _run_r('design', dir)
+        return _read_design(dir)
 
 
 # =====================================================================================
@@ -187,7 +187,7 @@ def _write(table: pd.DataFrame, model: dict, dir: Path) -> None:
     (dir / 'input.json').write_text(json.dumps(model, indent=2))
 
 
-def _runR(mode: Literal['fit', 'design'], dir: Path) -> None:
+def _run_r(mode: Literal['fit', 'design'], dir: Path) -> None:
     """Raises with R's log where R ends in an error, which a design in a temporary directory
     would otherwise take with it."""
     with open(dir / 'R.log', 'w') as log:
@@ -203,7 +203,7 @@ def _runR(mode: Literal['fit', 'design'], dir: Path) -> None:
 # =====================================================================================
 
 
-def _readOutput(dir: Path) -> dict:
+def _read_output(dir: Path) -> dict:
     """Returns R's output without lme4's version, which it checks against the pin."""
     output = json.loads((dir / 'output.json').read_text())
     lme4 = output.pop('lme4')
@@ -213,7 +213,7 @@ def _readOutput(dir: Path) -> dict:
 
 
 def _read(dir: Path) -> Fit:
-    output = _readOutput(dir)
+    output = _read_output(dir)
     terms = []
     for term in output['terms']:
         correlations = tuple(tuple(row) for row in term['correlations'])
@@ -224,8 +224,8 @@ def _read(dir: Path) -> Fit:
     return Fit(**output | {'fixed': fixed, 'terms': tuple(terms)})
 
 
-def _readDesign(dir: Path) -> Design:
-    built = _readOutput(dir)
+def _read_design(dir: Path) -> Design:
+    built = _read_output(dir)
     factors = []
     for factor in built['factors']:
         terms = tuple(tuple(columns) for columns in factor['terms'])

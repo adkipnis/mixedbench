@@ -1,12 +1,12 @@
 cff-version: 1.2.0
 message: If you use mixedbench, please cite it as below.
-title: 'mixedbench: a benchmark of posterior approximation and prediction on real grouped data for generalized linear mixed models'
+title: 'MixedBench: a benchmark of posterior approximation and prediction on real grouped data'
 authors:
   - family-names: Kipnis
     given-names: Alex
 repository-code: https://github.com/adkipnis/mixedbench
 license-url: https://github.com/adkipnis/mixedbench/blob/main/LICENSE  # code Apache-2.0, registry files CC BY 4.0: the license key cannot say AND
-version: 1.0.16
+version: 1.0.18
 doi: 10.5281/zenodo.23285683
 identifiers:
   - type: doi

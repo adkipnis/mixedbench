@@ -197,7 +197,7 @@ Measured over the rows with a measured response, since dosing rows are no observ
   it is.
 - A row whose source fits a subset of the table, or repeats each row by a frequency weight, is
   listed in `fits_preparation.csv` with the subset as a pandas query or the weight's column,
-  and the fit and `n_obs` take those rows, which `Tables.loadFitted` returns.
+  and the fit and `n_obs` take those rows, which `Tables.load_fitted` returns.
   A weight that counts the groups of a factor (`frequency_factor`, twin_hay's `pair`) makes each
   copy of a group a group of its own.
 - Key `source`, `object`, `model_index`, `factor`, with `tier`, a row per grouping factor of the

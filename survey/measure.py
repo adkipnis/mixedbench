@@ -37,11 +37,11 @@ import groups
 import pairs
 import pandas as pd
 import responses
-from mixedbench.contract import columnKind, digestId, withComposites
+from mixedbench.contract import column_kind, digest_id, with_composites
 from mixedbench.datasets import Loader
-from mixedbench.registry.row import Row, readCsv, writeCsv
+from mixedbench.registry.row import Row, read_csv, write_csv
 from schema import IDENTITY
-from sources import readFrame
+from sources import read_frame
 
 HERE = Path(__file__).parent
 
@@ -55,14 +55,14 @@ class Measurer:
         self.grouping_factors = row.grouping_factors
         self.loaded = table  # the response's missing share counts every loaded row
         measured = table[table[row.response].notna()]  # a PK table's dosing rows carry no response
-        self.table = withComposites(measured, self.grouping_factors)
+        self.table = with_composites(measured, self.grouping_factors)
         self.identity = {k: getattr(row, k) for k in IDENTITY}
         taken = {row.response, row.trials, *self.grouping_factors, *row.ignore}
         self.column_names = [c for c in table.columns if c not in taken]
-        self.column_types = {c: columnKind(self.table[c]) for c in self.column_names}
-        self.group_level = self.findGroupLevel()
+        self.column_types = {c: column_kind(self.table[c]) for c in self.column_names}
+        self.group_level = self.find_group_level()
 
-    def findGroupLevel(self) -> dict[str, list[str]]:
+    def find_group_level(self) -> dict[str, list[str]]:
         """Each grouping factor's group-level columns, those constant within its groups."""
         group_level = {}
         for grouping_factor in self.grouping_factors:
@@ -73,7 +73,7 @@ class Measurer:
         return group_level
 
     @staticmethod
-    def measureEmptyCells(pairs: pd.DataFrame) -> float:
+    def measure_empty_cells(pairs: pd.DataFrame) -> float:
         """The share of the two columns' level × level cells that hold no row."""
         cells = pairs.dropna().drop_duplicates()
         first, second = cells.columns
@@ -99,15 +99,15 @@ class Measurement:
         self.root = root
         self.loader = loader
         self.dir = dir
-        self.sources = readFrame(root).sources
+        self.sources = read_frame(root).sources
         # a record keeps its row's cells, so the collect sees a row that changed since its run
-        self.cells = readCsv(root / 'registry.csv').to_dict('records')
+        self.cells = read_csv(root / 'registry.csv').to_dict('records')
         self.rows = [Row.parse(cells) for cells in self.cells]
 
     def run(self, index: int) -> None:
         """Measures the row at `index` in registry order, replacing an earlier run of it."""
         row = self.rows[index]
-        records = self.findRecords(row)
+        records = self.find_records(row)
         records.unlink(missing_ok=True)  # a run killed for memory leaves no earlier record behind
         table = self.loader.load(
             self.sources[row.source], row.object, row.types, row.stack, row.missing
@@ -129,17 +129,17 @@ class Measurement:
         Raises where a row was never run or changed since its run."""
         measured = {name: [] for name in self.MEASURED_COLUMNS}
         for row, cells in zip(self.rows, self.cells):
-            records = json.loads(self.findRecords(row).read_text())
+            records = json.loads(self.find_records(row).read_text())
             changed = [column for column in cells if records['cells'].get(column) != cells[column]]
             if changed:
                 raise ValueError(f'{row.id}: {", ".join(changed)} changed since its run; rerun it')
             for name in self.MEASURED_COLUMNS:
                 measured[name] += records[name]
         for name, header in self.MEASURED_COLUMNS.items():
-            writeCsv(pd.DataFrame(measured[name], columns=header), self.root / f'{name}.csv')
+            write_csv(pd.DataFrame(measured[name], columns=header), self.root / f'{name}.csv')
 
-    def findRecords(self, row: Row) -> Path:
-        return self.dir / f'{digestId(row.id)}.json'
+    def find_records(self, row: Row) -> Path:
+        return self.dir / f'{digest_id(row.id)}.json'
 
 
 # =====================================================================================

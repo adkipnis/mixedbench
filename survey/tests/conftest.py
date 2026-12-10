@@ -30,7 +30,7 @@ from hypothesis import strategies as st
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))  # survey scripts are research code outside the package
-sys.path.insert(0, str(HERE))  # the tests import mergeShard and readRows from here
+sys.path.insert(0, str(HERE))  # the tests import merge_shard and read_rows from here
 
 import columns
 import groups
@@ -47,7 +47,7 @@ from groups import COLUMN_FACTOR_COLUMNS
 from measure import Measurement, Measurer
 from merge import Merger
 from mixedbench.datasets import Loader
-from mixedbench.registry.row import Row, readCsv, writeCsv
+from mixedbench.registry.row import Row, read_csv, write_csv
 from schema import EXCLUDED, FLAT_RESPONSES, FLAT_VERDICTS, REGISTRY
 from summarize import Summarizer
 
@@ -61,7 +61,7 @@ PLOTS_URL = 'https://example.org/plots.zip'
 RENAMED = 'row,area,farm,type,diet,calving,kg,ill,positives,tested'
 
 
-def zippedFiles(folder: str, files: dict[str, str]) -> bytes:
+def zipped_files(folder: str, files: dict[str, str]) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w') as archive:
         for filename, text in files.items():
@@ -69,7 +69,7 @@ def zippedFiles(folder: str, files: dict[str, str]) -> bytes:
     return buffer.getvalue()
 
 
-def cranTarball(package: str, license: str, table: pd.DataFrame, name: str) -> bytes:
+def cran_tarball(package: str, license: str, table: pd.DataFrame, name: str) -> bytes:
     """A CRAN source tarball: a DESCRIPTION and the table as `data/<name>.rds`."""
     description = f'Package: {package}\nVersion: 1.0\nLicense: {license}\n'
     with tempfile.TemporaryDirectory() as dir:
@@ -87,10 +87,10 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def servePlots(files: dict[str, str]) -> tuple[dict, Callable[[str], bytes | None]]:
+def serve_plots(files: dict[str, str]) -> tuple[dict, Callable[[str], bytes | None]]:
     """A url source `plots` serving `files` from memory: its `sources.yaml` entry and the
     loader's fetch."""
-    archive = zippedFiles('plots', files)
+    archive = zipped_files('plots', files)
     entry = {'kind': 'url', 'name': PLOTS_URL, 'pin': sha(archive), 'license': 'CC0 1.0 Universal'}  # fmt: skip
     return entry, {PLOTS_URL: archive}.get
 
@@ -98,7 +98,7 @@ def servePlots(files: dict[str, str]) -> tuple[dict, Callable[[str], bytes | Non
 ZEROS = '0' * 64  # the pin of a url source no test downloads
 
 
-def writeLinkedSources(registry: Path, survey: Path) -> None:
+def write_linked_sources(registry: Path, survey: Path) -> None:
     """One source per kind a handoff links: a CRAN package, a git tree, a url archive and a url
     download paged by label prefix, three url downloads whose host names the page, and two Tier D
     deposits, one linked by a DOI."""
@@ -125,14 +125,14 @@ def writeLinkedSources(registry: Path, survey: Path) -> None:
     )
 
 
-def mergeShard(merger: Merger, shard: Path) -> Merger:
+def merge_shard(merger: Merger, shard: Path) -> Merger:
     """The steps of `merge.py`'s `__main__`, in its order."""
     merger.load(shard)
     merger.validate()
     merger.upsert()
     merger.supersede()
     merger.reconcile()
-    merger.writeManifest()
+    merger.write_manifest()
     merger.report()
     return merger
 
@@ -144,7 +144,7 @@ MEASURED = (
 )  # fmt: skip
 
 
-def runMeasure(merger: Merger) -> None:
+def run_measure(merger: Merger) -> None:
     """The steps of `measure.py`'s `__main__`, a run per row and the collect, over the merger's
     registry."""
     measurement = Measurement(merger.registry, merger.loader, merger.survey / 'measure')
@@ -154,40 +154,40 @@ def runMeasure(merger: Merger) -> None:
     Summarizer(merger.registry, merger.survey).flush()
 
 
-def readRows(path: Path) -> list[dict]:
-    return readCsv(path).to_dict('records')
+def read_rows(path: Path) -> list[dict]:
+    return read_csv(path).to_dict('records')
 
 
-def emptyCensus(registry: Path) -> None:
+def empty_census(registry: Path) -> None:
     """The repository's registry/ always holds both census files, fits.csv and the two flat
     files, which no merge writes; a scratch one starts with them empty."""
     for table in (REGISTRY, EXCLUDED):
-        writeCsv(pd.DataFrame(columns=table.columns), registry / f'{table.name}.csv')
-    writeCsv(pd.DataFrame(columns=FIT_COLUMNS), registry / 'fits.csv')
-    writeCsv(pd.DataFrame(columns=FLAT_COLUMNS), registry / 'flat.csv')
-    writeCsv(pd.DataFrame(columns=FLAT_COLUMN_COLUMNS), registry / 'flat_columns.csv')
-    writeCsv(pd.DataFrame(columns=FLAT_RESPONSE_STATISTIC_COLUMNS), registry / 'flat_response_statistics.csv')  # fmt: skip
+        write_csv(pd.DataFrame(columns=table.columns), registry / f'{table.name}.csv')
+    write_csv(pd.DataFrame(columns=FIT_COLUMNS), registry / 'fits.csv')
+    write_csv(pd.DataFrame(columns=FLAT_COLUMNS), registry / 'flat.csv')
+    write_csv(pd.DataFrame(columns=FLAT_COLUMN_COLUMNS), registry / 'flat_columns.csv')
+    write_csv(pd.DataFrame(columns=FLAT_RESPONSE_STATISTIC_COLUMNS), registry / 'flat_response_statistics.csv')  # fmt: skip
 
 
-def emptyFlatPass(survey: Path) -> None:
+def empty_flat_pass(survey: Path) -> None:
     """The repository's survey/ always holds the flat pass's screen, verdicts, responses and
     agreement files; a scratch one starts with them empty, each hand check with no table drawn."""
-    writeCsv(pd.DataFrame(columns=SCREEN_COLUMNS), survey / 'flat_screen.csv')
+    write_csv(pd.DataFrame(columns=SCREEN_COLUMNS), survey / 'flat_screen.csv')
     for table in (FLAT_VERDICTS, FLAT_RESPONSES):
-        writeCsv(pd.DataFrame(columns=table.columns), survey / f'{table.name}.csv')
+        write_csv(pd.DataFrame(columns=table.columns), survey / f'{table.name}.csv')
     undrawn = pd.DataFrame([{'stratum': 'all', 'tables': 0, 'stood': ''}])
     for check in CHECKS.values():
-        writeCsv(undrawn, survey / check.AGREEMENT)
+        write_csv(undrawn, survey / check.AGREEMENT)
 
 
-def scratchMerger(registry: Path, survey: Path) -> Merger:
+def scratch_merger(registry: Path, survey: Path) -> Merger:
     """A merger over a scratch registry whose loader fetches the two zips from memory."""
-    herdsText = (FIXTURES / 'herds.csv').read_text()
-    cattleText = RENAMED + herdsText[herdsText.index('\n') :]
+    herds_text = (FIXTURES / 'herds.csv').read_text()
+    cattle_text = RENAMED + herds_text[herds_text.index('\n') :]
     archives = {
-        HERDS_URL: zippedFiles('herds', {'herds.csv': herdsText}),
-        CATTLE_URL: zippedFiles('cattle', {'cattle.csv': cattleText}),
-        PENS_URL: cranTarball('pens', PENS_LICENSE, pd.read_csv(FIXTURES / 'herds.csv'), 'herds'),
+        HERDS_URL: zipped_files('herds', {'herds.csv': herds_text}),
+        CATTLE_URL: zipped_files('cattle', {'cattle.csv': cattle_text}),
+        PENS_URL: cran_tarball('pens', PENS_LICENSE, pd.read_csv(FIXTURES / 'herds.csv'), 'herds'),
     }
     sources = {
         'seed': 0,
@@ -213,9 +213,9 @@ def scratchMerger(registry: Path, survey: Path) -> Merger:
     }
     registry.mkdir(exist_ok=True)
     (registry / 'sources.yaml').write_text(yaml.safe_dump(sources, sort_keys=False))
-    emptyCensus(registry)
+    empty_census(registry)
     (survey / 'shards').mkdir(parents=True)
-    emptyFlatPass(survey)
+    empty_flat_pass(survey)
 
     def serve(url: str) -> bytes | None:
         return archives.get(url)
@@ -226,13 +226,13 @@ def scratchMerger(registry: Path, survey: Path) -> Merger:
 @pytest.fixture
 def merger(tmp_path: Path) -> Merger:
     """One scratch folder serving as both the registry and the survey."""
-    return scratchMerger(tmp_path, tmp_path)
+    return scratch_merger(tmp_path, tmp_path)
 
 
 @pytest.fixture
-def splitMerger(tmp_path: Path) -> Merger:
+def split_merger(tmp_path: Path) -> Merger:
     """The repository's layout: the registry and the survey in two folders."""
-    return scratchMerger(tmp_path / 'registry', tmp_path / 'survey')
+    return scratch_merger(tmp_path / 'registry', tmp_path / 'survey')
 
 
 CATEGORICAL = ('region', 'herd', 'breed', 'feed')
@@ -247,7 +247,7 @@ def herds() -> pd.DataFrame:
 
 @pytest.fixture
 def rows() -> list[dict]:
-    rows = readRows(FIXTURES / 'registry_herds.csv')
+    rows = read_rows(FIXTURES / 'registry_herds.csv')
     for row in rows:
         row['tier'] = 'D'
     return rows
@@ -255,20 +255,20 @@ def rows() -> list[dict]:
 
 def parsed(cells: dict) -> Row:
     """A shard row as the merge reads it: the script columns blank, but the tier."""
-    blank = {c: '' for c in REGISTRY.scriptColumns}
+    blank = {c: '' for c in REGISTRY.script_columns}
     return Row.parse(blank | cells)
 
 
-def asOrdered(values: pd.Series, levels: list) -> pd.Series:
+def as_ordered(values: pd.Series, levels: list) -> pd.Series:
     return values.astype(pd.CategoricalDtype(levels, ordered=True))
 
 
-GENERATED = readRows(FIXTURES / 'registry_herds.csv')[0] | {
+GENERATED = read_rows(FIXTURES / 'registry_herds.csv')[0] | {
     'response': 'y', 'grouping_factors': 'g', 'covariates': '', 'ignore': '', 'types': '',
 }  # fmt: skip
 
 
-def roundedFloats() -> st.SearchStrategy[float]:
+def rounded_floats() -> st.SearchStrategy[float]:
     """Floats as a real column holds them, four decimals: a tiny value would underflow when
     squared and leave a nearly constant column with no mean squares to share."""
     return st.floats(-100, 100).map(partial(round, ndigits=4))
@@ -279,7 +279,7 @@ def tables(draw: st.DrawFn) -> pd.DataFrame:
     """A table of one to thirty rows whose covariate columns take any kind the typing rule
     gives them: ties, gaps, a single value or two."""
     n = draw(st.integers(1, 30))
-    number = st.one_of(roundedFloats(), st.sampled_from([0.0, 1.0]), st.none())
+    number = st.one_of(rounded_floats(), st.sampled_from([0.0, 1.0]), st.none())
     word = st.sampled_from(['lo', 'mid', 'hi', None])
     words = draw(st.lists(word, min_size=n, max_size=n))
     return pd.DataFrame({
@@ -292,13 +292,13 @@ def tables(draw: st.DrawFn) -> pd.DataFrame:
     })  # fmt: skip
 
 
-def measuredColumns(table: pd.DataFrame, cells: dict) -> pd.DataFrame:
+def measured_columns(table: pd.DataFrame, cells: dict) -> pd.DataFrame:
     """The columns.csv rows of one registry row, by column; a statistic left out is blank."""
     measured = columns.measure(Measurer(table, parsed(cells)))
     return pd.DataFrame(measured, columns=COLUMN_COLUMNS).set_index('column')
 
 
-def measuredColumnFactors(table: pd.DataFrame, cells: dict) -> pd.DataFrame:
+def measured_column_factors(table: pd.DataFrame, cells: dict) -> pd.DataFrame:
     """The column_factors.csv rows of one registry row, by column and factor; a statistic left
     out is blank."""
     pairs = groups.measure(Measurer(table, parsed(cells)))

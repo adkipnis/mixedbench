@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 import yaml
-from conftest import emptyCensus, emptyFlatPass, mergeShard, readRows, servePlots
+from conftest import empty_census, empty_flat_pass, merge_shard, read_rows, serve_plots
 from merge import Merger
 from mixedbench.datasets import Loader
 from pull import Puller
@@ -31,7 +31,7 @@ class Server:
         return TARBALL.read_bytes() if url == CURRENT else None
 
 
-def writeFrame(root: Path, cap: int | None) -> None:
+def write_frame(root: Path, cap: int | None) -> None:
     fixture = {'kind': 'cran', 'pin': '1.0'}
     if cap is not None:
         fixture['cap'] = cap
@@ -42,14 +42,14 @@ def writeFrame(root: Path, cap: int | None) -> None:
 def pull(registry: Path, survey: Path, server: Server) -> Puller:
     puller = Puller(registry, survey, loader=Loader(registry / 'cache', fetch=server))
     puller.enumerate()
-    puller.copyHelp()
+    puller.copy_help()
     puller.flush()
     return puller
 
 
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
-    writeFrame(tmp_path, cap=None)
+    write_frame(tmp_path, cap=None)
     return tmp_path
 
 
@@ -57,7 +57,7 @@ def test_every_object_gets_a_candidates_row_and_a_help_page(root):
     """The census denominator: one row per enumerated object with its counts and route, and
     its documentation copied where the reading agents look."""
     pull(root, root, Server())
-    rows = readRows(root / 'candidates.csv')
+    rows = read_rows(root / 'candidates.csv')
     assert [(r['tier'], r['source'], r['pin'], r['object']) for r in rows] == [
         ('R', 'fixture', '1.0', 'growth'),
         ('R', 'fixture', '1.0', 'pets'),
@@ -84,7 +84,7 @@ def test_every_object_gets_a_candidates_row_and_a_help_page(root):
     assert {r['capped'] for r in rows} == {'no'}
     assert (root / 'help' / 'fixture' / 'trials.txt').read_text().startswith('\\name{trials}')
     assert not (root / 'help' / 'fixture' / 'wide.txt').exists()
-    shard = readRows(root / 'shards' / 'excluded_prescreen.csv')
+    shard = read_rows(root / 'shards' / 'excluded_prescreen.csv')
     assert shard == [
         {'source': 'fixture', 'object': 'wide', 'reason': 'unreadable format', 'detail': 'no frame'}
     ]
@@ -111,13 +111,13 @@ PLOTS = {
 def test_an_object_stopped_at_no_repeated_column_gets_a_help_page_too(tmp_path):
     """Such an object is in the flat sample, whose responses are read off its documentation;
     an object stopped at one column is in no sample and gets none."""
-    entry, fetch = servePlots(PLOTS)
+    entry, fetch = serve_plots(PLOTS)
     frame = {'seed': 0, 'tiers': {'O': {'plots': entry}}}
     (tmp_path / 'sources.yaml').write_text(yaml.safe_dump(frame, sort_keys=False))
     loader = Loader(tmp_path / 'cache', fetch=fetch)
     puller = Puller(tmp_path, tmp_path, loader=loader)
     puller.enumerate()
-    puller.copyHelp()
+    puller.copy_help()
     screens = {row['object']: row['screen'] for row in puller.rows}
     assert screens == {'distinct.csv': 'no repeated column', 'plain.csv': 'pass', 'single.csv': 'one column'}  # fmt: skip
     pages = sorted(f.name for f in (tmp_path / 'help' / 'plots').iterdir())
@@ -128,18 +128,18 @@ def test_a_source_over_its_cap_keeps_a_seeded_draw_and_lists_the_rest_as_capped(
     """Two of the six passing objects are read; the other four stay enumerated with `capped`
     set and get no help page, the screened-out one is not capped but not read either; the
     same seed draws the same two on a second run."""
-    writeFrame(tmp_path, cap=None)
+    write_frame(tmp_path, cap=None)
     pull(tmp_path, tmp_path, Server())  # six pages; the capped run below must leave only two
-    writeFrame(tmp_path, cap=2)
+    write_frame(tmp_path, cap=2)
     pull(tmp_path, tmp_path, Server())
-    first = readRows(tmp_path / 'candidates.csv')
+    first = read_rows(tmp_path / 'candidates.csv')
     kept = [r['object'] for r in first if r['capped'] == 'no' and r['screen'] == 'pass']
     left = [r['object'] for r in first if r['capped'] == 'yes']
     assert len(kept) == 2 and len(left) == 4
     assert [r['capped'] for r in first if r['screen'] != 'pass'] == ['no']
     assert sorted(f.stem for f in (tmp_path / 'help' / 'fixture').iterdir()) == sorted(kept)
     pull(tmp_path, tmp_path, Server())
-    second = readRows(tmp_path / 'candidates.csv')
+    second = read_rows(tmp_path / 'candidates.csv')
     assert [r['object'] for r in second if r['capped'] == 'no' and r['screen'] == 'pass'] == kept
 
 
@@ -168,7 +168,7 @@ def test_candidates_follow_frame_order_not_the_alphabet(tmp_path):
     }
     (tmp_path / 'sources.yaml').write_text(yaml.safe_dump(frame, sort_keys=False))
     pull(tmp_path, tmp_path, Server())
-    rows = readRows(tmp_path / 'candidates.csv')
+    rows = read_rows(tmp_path / 'candidates.csv')
     assert [r['source'] for r in rows[::7]] == ['fixture', 'alpha', 'later']
 
 
@@ -196,11 +196,11 @@ def test_the_prescreen_shard_merges_into_the_exclusions(root):
     """The pull never writes a canonical file; its discards reach excluded.csv through the
     merge like any agent shard, with the tier filled in."""
     puller = pull(root, root, Server())
-    emptyCensus(root)
-    emptyFlatPass(root)
+    empty_census(root)
+    empty_flat_pass(root)
     merger = Merger(root, root, loader=puller.loader)
-    mergeShard(merger, root / 'shards' / 'excluded_prescreen.csv')
-    rows = readRows(root / 'excluded.csv')
+    merge_shard(merger, root / 'shards' / 'excluded_prescreen.csv')
+    rows = read_rows(root / 'excluded.csv')
     assert [(r['tier'], r['source'], r['object'], r['reason']) for r in rows] == [
         ('R', 'fixture', 'wide', 'unreadable format')
     ]
@@ -212,7 +212,7 @@ def test_the_pull_writes_help_pages_to_the_registry_and_its_lists_to_the_survey(
     registry, survey = tmp_path / 'registry', tmp_path / 'survey'
     registry.mkdir()
     survey.mkdir()
-    writeFrame(registry, cap=None)
+    write_frame(registry, cap=None)
     pull(registry, survey, Server())
     assert sorted(p.name for p in registry.iterdir()) == ['cache', 'help', 'sources.yaml']
     assert sorted(p.name for p in survey.iterdir()) == ['candidates.csv', 'shards']

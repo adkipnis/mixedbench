@@ -31,7 +31,7 @@ class HelpPage:
         R package (rethinking, ROS's `rpackage/`) the Rd page named after the file's stem."""
         tree = self.loader.tree(source)
         if source.kind == 'cran':
-            page = self._rdPage(tree / 'man', name)
+            page = self._rd_page(tree / 'man', name)
             if page is None:
                 raise KeyError(f'{source.name} {source.pin} has no help page for {name!r}')
             return page
@@ -40,21 +40,21 @@ class HelpPage:
         root = tree / (source.path or '')  # documentation is sought within the pinned path
         if root.is_file():
             root = root.parent
-        found = self._sameStemDocs(tree, file) or self._docsBeside(root, file)
+        found = self._same_stem_docs(tree, file) or self._docs_beside(root, file)
         pages = [
             f'# {f.relative_to(tree).as_posix()}\n{f.read_text(encoding="utf-8", errors="replace")}'
             for f in found
         ]
-        pages.append(self._selfNote(file))
+        pages.append(self._self_note(file))
         for man in sorted(tree.rglob('man')):
-            pages.append(self._rdPage(man, readers.bare(file).stem))
+            pages.append(self._rd_page(man, readers.bare(file).stem))
         return '\n'.join(page for page in pages if page)
 
     # ---------------------------------------------------------------------------------
     # pipeline: tree -> documentation files -> the file's own codebook -> Rd pages
     # ---------------------------------------------------------------------------------
     @staticmethod
-    def _rdPage(man: Path, alias: str) -> str | None:
+    def _rd_page(man: Path, alias: str) -> str | None:
         """The raw Rd page under `man/` whose alias is `alias`, None where there is none."""
         pattern = rf'\\alias\{{{re.escape(alias)}\}}'
         for page in sorted(man.glob('*.Rd')):
@@ -64,7 +64,7 @@ class HelpPage:
         return None
 
     @staticmethod
-    def _sameStemDocs(tree: Path, file: Path) -> list[Path]:
+    def _same_stem_docs(tree: Path, file: Path) -> list[Path]:
         stem = readers.bare(file).stem
         names = {f'{stem}{suffix}' for suffix in DOC_FILES} | {f'{stem}.info.json'}
         candidates = file.parent.parent.glob('*/*')  # the file's folder and its siblings
@@ -73,21 +73,21 @@ class HelpPage:
         return sorted(f for f in candidates if f.is_file() and f.name.lower() in names and f != file)  # fmt: skip
 
     @staticmethod
-    def _docsBeside(root: Path, file: Path) -> list[Path]:
+    def _docs_beside(root: Path, file: Path) -> list[Path]:
         folders = [file.parent, *file.parent.parents]
         for folder in folders[: folders.index(root) + 1]:
             files = sorted(f for f in folder.iterdir() if f.is_file())
-            docs = [f for f in files if readers.isDoc(f)]
+            docs = [f for f in files if readers.is_doc(f)]
             if docs:
                 return docs
         return []
 
     @staticmethod
-    def _selfNote(file: Path) -> str:
+    def _self_note(file: Path) -> str:
         """The codebook a file carries itself, by format; empty where the format carries none."""
         suffix = readers.bare(file).suffix
         if suffix == '.json':
-            return HelpPage._stanNote(file)
+            return HelpPage._stan_note(file)
         if suffix == '.dta':
             _, meta = pyreadstat.read_dta(str(file), metadataonly=True)
             return HelpPage._labels('# Stata labels', meta)
@@ -95,29 +95,29 @@ class HelpPage:
             _, meta = pyreadstat.read_sav(str(file), metadataonly=True)
             return HelpPage._labels('# SPSS labels', meta)
         if suffix in ('.xlsx', '.xls'):
-            return HelpPage._workbookNotes(file)
+            return HelpPage._workbook_notes(file)
         if suffix in ('.csv', '.tsv', '.tab', '.txt', '.dat'):
-            return HelpPage._bannerNote(file)
+            return HelpPage._banner_note(file)
         return ''
 
     @staticmethod
-    def _stanNote(file: Path) -> str:
+    def _stan_note(file: Path) -> str:
         """The entries of a Stan data dict that are no column: scalars and group-level arrays;
         and the matrices the table holds as numbered columns."""
         content = json.loads(readers.JsonFile.unwrap(file))
         if not isinstance(content, dict):
             return ''
-        n = readers.JsonFile.observationLength(content)
+        n = readers.JsonFile.observation_length(content)
         others, matrices = [], []
         for name, value in content.items():
             if not isinstance(value, list):
                 others.append(f'{name} (scalar)')
             elif len(value) != n:
                 others.append(f'{name} (length {len(value)})')
-            elif readers.JsonFile.arrayDepth(value) > 2:
-                shape = ' x '.join(map(str, readers.JsonFile.arrayShape(value)))
+            elif readers.JsonFile.array_depth(value) > 2:
+                shape = ' x '.join(map(str, readers.JsonFile.array_shape(value)))
                 others.append(f'{name} ({shape} array)')
-            elif readers.JsonFile.arrayDepth(value) == 2:
+            elif readers.JsonFile.array_depth(value) == 2:
                 matrices.append(f'{name} is a {n} x {len(value[0])} matrix')
         return '; '.join([f'# not in the table: {", ".join(others)}', *matrices])
 
@@ -135,12 +135,12 @@ class HelpPage:
         return title + '\n' + '\n'.join(lines)
 
     @staticmethod
-    def _workbookNotes(file: Path) -> str:
+    def _workbook_notes(file: Path) -> str:
         """The sheets named like documentation (`Contents`), cell by cell, tab-separated."""
         sheets = pd.read_excel(file, sheet_name=None, header=None)
         pages = []
         for name, table in sheets.items():
-            if not readers.PandasFile.isNoteSheet(name):
+            if not readers.PandasFile.is_note_sheet(name):
                 continue
             rows = table.fillna('').astype(str)
             lines = ['\t'.join(row).rstrip() for row in rows.itertuples(index=False)]
@@ -148,7 +148,7 @@ class HelpPage:
         return '\n'.join(pages)
 
     @staticmethod
-    def _bannerNote(file: Path) -> str:
+    def _banner_note(file: Path) -> str:
         """The `#` lines a text file opens with (Diggle's course files describe their columns
         there), which the reader skips."""
         lines, _ = readers.PandasFile.banner(file)

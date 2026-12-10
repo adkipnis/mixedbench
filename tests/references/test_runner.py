@@ -14,41 +14,41 @@ import numpy as np
 import pandas as pd
 import pyreadr
 import pytest
-from mixedbench.contract import Problem, contractHash, digestId
+from mixedbench.contract import Problem, contract_hash, digest_id
 from mixedbench.references import runner
 from mixedbench.references.handoff import Handoff
 
 from .conftest import (
-    binomialTrials,
-    droppedPart,
-    fixtureProblem,
-    gaussianSlopes,
-    nestedProblem,
-    ordinalProblem,
+    binomial_trials,
+    dropped_part,
+    fixture_problem,
+    gaussian_slopes,
+    nested_problem,
+    ordinal_problem,
 )
 
 FOUR_CHAINS = {chain: list(range(1000)) for chain in range(4)}  # 1,000 draws each, from 0
 
 
-def problemDir(dir: Path, problem: Problem) -> Path:
-    return dir / digestId(problem.id)
+def problem_dir(dir: Path, problem: Problem) -> Path:
+    return dir / digest_id(problem.id)
 
 
 def record(dir: Path) -> dict:
     return json.loads((dir / 'run.json').read_text())
 
 
-def drawsPerChain(file: Path) -> dict[int, list[int]]:
+def draws_per_chain(file: Path) -> dict[int, list[int]]:
     return pd.read_parquet(file).groupby('chain')['draw'].apply(list).to_dict()
 
 
 @pytest.fixture(scope='module')
 def ran(tmp_path_factory: pytest.TempPathFactory) -> tuple[Problem, runner.Outcome, Path]:
     """One fit shared by the tests that read a passing run."""
-    problem = fixtureProblem()
+    problem = fixture_problem()
     dir = tmp_path_factory.mktemp('references')
     outcome = runner.run(problem, dir)
-    return problem, outcome, problemDir(dir, problem)
+    return problem, outcome, problem_dir(dir, problem)
 
 
 @pytest.mark.brms
@@ -56,8 +56,8 @@ def test_a_passing_run_writes_4000_global_draws_over_4_chains(ran) -> None:
     problem, outcome, dir = ran
     draws = pd.read_parquet(dir / 'globals.parquet')
     assert outcome.outcome == 'passed'
-    assert list(draws.columns) == ['chain', 'draw', *problem.globalDraws()]
-    assert drawsPerChain(dir / 'globals.parquet') == FOUR_CHAINS
+    assert list(draws.columns) == ['chain', 'draw', *problem.global_draws()]
+    assert draws_per_chain(dir / 'globals.parquet') == FOUR_CHAINS
     assert (draws.dtypes.iloc[2:] == 'float64').all()
 
 
@@ -109,7 +109,7 @@ def test_a_level_records_each_chains_sampler_and_each_global_parameters_rhat_and
     assert 0 < min(level['acceptance']) <= max(level['acceptance']) <= 1
     seconds = np.add(level['warmup_seconds'], level['sampling_seconds'])  # per chain
     assert 0 < seconds.min() <= seconds.max() < level['seconds']
-    assert list(level['by_parameter']) == list(problem.globalDraws())
+    assert list(level['by_parameter']) == list(problem.global_draws())
 
 
 @pytest.mark.brms
@@ -120,7 +120,7 @@ def test_the_outcome_is_the_last_levels_references_row_and_the_record_holds_it(r
     [level] = written['levels']
     assert outcome == runner.Outcome(
         id='fixture/trial/1',
-        contract_hash=contractHash(problem),
+        contract_hash=contract_hash(problem),
         level=0,
         outcome='passed',
         rhat=level['rhat'],
@@ -144,10 +144,10 @@ def test_the_intercept_is_the_uncentered_one(ran) -> None:
     draws = pd.read_parquet(dir / 'globals.parquet')
     table = problem.standardized('full')
     design = table[['Intercept', 'x', 'sex']].to_numpy()  # (n, d)
-    leastSquares = np.linalg.lstsq(design, table['y'].to_numpy(), rcond=None)[0][0]
+    least_squares = np.linalg.lstsq(design, table['y'].to_numpy(), rcond=None)[0][0]
     tolerance = 4 * draws['Intercept'].std() / np.sqrt(400)
-    assert abs(draws['Intercept'].mean() - leastSquares) < tolerance
-    assert abs(leastSquares) > 10 * tolerance
+    assert abs(draws['Intercept'].mean() - least_squares) < tolerance
+    assert abs(least_squares) > 10 * tolerance
 
 
 @pytest.mark.brms
@@ -155,16 +155,16 @@ def test_brms_builds_an_interaction_whose_part_the_contract_dropped(tmp_path: Pa
     """brms builds `w:c` from `w` and `c`, which the contract dropped, and labels it `b_x4:x3`
     (#155). Every group holds the same design rows, so the posterior mean of `w:c` sits on least
     squares over the contract's design within Monte Carlo error, as the intercept's does."""
-    problem = droppedPart()
+    problem = dropped_part()
     outcome = runner.run(problem, tmp_path)
-    draws = pd.read_parquet(problemDir(tmp_path, problem) / 'globals.parquet')
+    draws = pd.read_parquet(problem_dir(tmp_path, problem) / 'globals.parquet')
     assert outcome.outcome == 'passed'
-    assert list(draws.columns) == ['chain', 'draw', *problem.globalDraws()]
+    assert list(draws.columns) == ['chain', 'draw', *problem.global_draws()]
     table = problem.standardized('full')
     design = table[list(problem.design)].to_numpy()  # (n, d)
-    leastSquares = np.linalg.lstsq(design, table['y'].to_numpy(), rcond=None)[0][-1]
+    least_squares = np.linalg.lstsq(design, table['y'].to_numpy(), rcond=None)[0][-1]
     tolerance = 4 * draws['w:c'].std() / np.sqrt(400)
-    assert abs(draws['w:c'].mean() - leastSquares) < tolerance
+    assert abs(draws['w:c'].mean() - least_squares) < tolerance
 
 
 @pytest.mark.brms
@@ -174,7 +174,7 @@ def test_a_pin_mismatch_raises_before_any_level(
     """No reference is made on an unpinned stack, and the refusal records nothing."""
     monkeypatch.setattr(runner, 'CMDSTAN', '2.39.0')
     with pytest.raises(RuntimeError, match="'cmdstan': '2.39.0'"):
-        runner.run(fixtureProblem(), tmp_path)
+        runner.run(fixture_problem(), tmp_path)
     assert list(tmp_path.iterdir()) == []
 
 
@@ -218,7 +218,7 @@ def test_the_bar_fails_past_a_threshold_and_on_nan(diagnostic: str, value: float
     assert not runner._Runner._passes({**PASSING, diagnostic: value})
 
 
-def tinyLevels() -> dict[int, dict]:
+def tiny_levels() -> dict[int, dict]:
     """The ladder at 10 draws per chain: 40 draws hold no bulk ESS of 400, so every level
     fails the bar, quickly."""
     levels = {}
@@ -233,16 +233,16 @@ def test_a_failed_bar_climbs_the_ladder_and_ends_as_bar_at_level_3(
 ) -> None:
     """Every level gets its chance; what failed keeps its record and R's log, and no draws.
     So each level's record names its slowest parameters."""
-    monkeypatch.setattr(runner, 'LEVELS', tinyLevels())
-    problem = fixtureProblem()
+    monkeypatch.setattr(runner, 'LEVELS', tiny_levels())
+    problem = fixture_problem()
     outcome = runner.run(problem, tmp_path)
-    dir = problemDir(tmp_path, problem)
+    dir = problem_dir(tmp_path, problem)
     levels = record(dir)['levels']
     assert (outcome.outcome, outcome.level) == ('bar', 3)
     assert [level['outcome'] for level in levels] == ['bar', 'bar', 'bar', 'bar']
     assert sorted(path.name for path in dir.iterdir()) == ['R.log', 'run.json']
     for level in levels:
-        assert list(level['by_parameter']) == list(problem.globalDraws())
+        assert list(level['by_parameter']) == list(problem.global_draws())
 
 
 @pytest.mark.brms
@@ -251,10 +251,10 @@ def test_each_level_records_the_metric_its_chains_ran_with(
 ) -> None:
     """The metric is read back from the fit, not copied from the settings, so the record
     shows that the last level ran the dense one."""
-    monkeypatch.setattr(runner, 'LEVELS', tinyLevels())
-    problem = fixtureProblem()
+    monkeypatch.setattr(runner, 'LEVELS', tiny_levels())
+    problem = fixture_problem()
     runner.run(problem, tmp_path)
-    levels = record(problemDir(tmp_path, problem))['levels']
+    levels = record(problem_dir(tmp_path, problem))['levels']
     diagonal = ['diag_e'] * 4
     dense = ['dense_e'] * 4
     assert [level['metric'] for level in levels] == [diagonal, diagonal, diagonal, dense]
@@ -268,17 +268,17 @@ def test_a_diagnostic_r_could_not_compute_is_null_in_the_record(
     No small fit reliably leaves posterior without an R-hat, so the NaN is set on a real fit's."""
     diagnostics = Handoff.diagnostics
 
-    def withoutRhat(handoff: Handoff, dir: Path) -> dict:
+    def without_rhat(handoff: Handoff, dir: Path) -> dict:
         reported = diagnostics(handoff, dir)
         reported['rhat'] = math.nan
         reported['by_parameter']['sigma']['rhat'] = math.nan
         return reported
 
-    monkeypatch.setattr(Handoff, 'diagnostics', withoutRhat)
-    monkeypatch.setattr(runner, 'LEVELS', {0: tinyLevels()[0]})
-    problem = fixtureProblem()
+    monkeypatch.setattr(Handoff, 'diagnostics', without_rhat)
+    monkeypatch.setattr(runner, 'LEVELS', {0: tiny_levels()[0]})
+    problem = fixture_problem()
     runner.run(problem, tmp_path)
-    text = (problemDir(tmp_path, problem) / 'run.json').read_text()
+    text = (problem_dir(tmp_path, problem) / 'run.json').read_text()
     written = json.loads(text)
     [level] = written['levels']
     assert 'NaN' not in text
@@ -294,7 +294,7 @@ def test_thinning_hides_no_divergence_from_the_bar(
     """The nested problem at 6 blocks diverges at level 0's settings. Thinned by 2 or not, the
     same seed samples the same chains, so the bar counts the same divergences: it sees every
     iteration, not only the stored ones."""
-    problem = nestedProblem()
+    problem = nested_problem()
     divergences = {}
     for thin in (1, 2):
         settings = {**runner.LEVELS[0], 'draws': 2000, 'thin': thin}
@@ -312,9 +312,9 @@ def test_a_thinned_level_stores_4000_draws_numbered_within_their_chain(
     level 0's settings, so level 0 thinned the same way stands in for it."""
     settings = {**runner.LEVELS[0], 'draws': 2000, 'thin': 2}
     monkeypatch.setattr(runner, 'LEVELS', {0: settings})
-    problem = fixtureProblem()
+    problem = fixture_problem()
     assert runner.run(problem, tmp_path).outcome == 'passed'
-    assert drawsPerChain(problemDir(tmp_path, problem) / 'globals.parquet') == FOUR_CHAINS
+    assert draws_per_chain(problem_dir(tmp_path, problem) / 'globals.parquet') == FOUR_CHAINS
 
 
 @pytest.mark.brms
@@ -324,9 +324,9 @@ def test_a_run_out_of_time_ends_as_cap_with_its_record(
     """Three seconds do not cover loading brms, so level 0 times out; the record is written
     before the scheduler's limit would kill the job."""
     monkeypatch.setattr(runner, 'CAP', 3)
-    problem = fixtureProblem()
+    problem = fixture_problem()
     outcome = runner.run(problem, tmp_path)
-    dir = problemDir(tmp_path, problem)
+    dir = problem_dir(tmp_path, problem)
     assert (outcome.outcome, outcome.level) == ('cap', 0)
     assert [level['outcome'] for level in record(dir)['levels']] == ['cap']
     assert sorted(path.name for path in dir.iterdir()) == ['R.log', 'run.json']
@@ -339,8 +339,8 @@ def test_a_rerun_leaves_no_file_of_the_earlier_run(
     """A run whose contract hash moved may have passed: its draws must not sit beside the
     record of a rerun that ends otherwise, here at the cap."""
     monkeypatch.setattr(runner, 'CAP', 3)
-    problem = fixtureProblem()
-    dir = problemDir(tmp_path, problem)
+    problem = fixture_problem()
+    dir = problem_dir(tmp_path, problem)
     dir.mkdir()
     (dir / 'globals.parquet').write_text('an earlier run')
     runner.run(problem, tmp_path)
@@ -356,9 +356,9 @@ def test_an_r_error_ends_the_run_as_error_and_keeps_r_log(
     R.log still names the R session, which run.R prints before it fits."""
     levels = {level: {**settings, 'adapt_delta': 2} for level, settings in runner.LEVELS.items()}
     monkeypatch.setattr(runner, 'LEVELS', levels)
-    problem = fixtureProblem()
+    problem = fixture_problem()
     outcome = runner.run(problem, tmp_path)
-    dir = problemDir(tmp_path, problem)
+    dir = problem_dir(tmp_path, problem)
     assert (outcome.outcome, outcome.level) == ('error', 0)
     assert [level['outcome'] for level in record(dir)['levels']] == ['error']
     assert sorted(path.name for path in dir.iterdir()) == ['R.log', 'run.json']
@@ -374,7 +374,7 @@ def test_an_r_error_ends_the_run_as_error_and_keeps_r_log(
 
 @pytest.mark.brms
 @pytest.mark.parametrize(
-    'shape', [partial(gaussianSlopes, correlated=False), binomialTrials, ordinalProblem]
+    'shape', [partial(gaussian_slopes, correlated=False), binomial_trials, ordinal_problem]
 )
 def test_each_model_shape_writes_its_draws_stan_program_and_data(shape, tmp_path: Path) -> None:
     """Uncorrelated slopes, a binomial with trials and an ordinal model: every factor has
@@ -382,7 +382,7 @@ def test_each_model_shape_writes_its_draws_stan_program_and_data(shape, tmp_path
     brms names the parameters of `(x1 + x2 + x3 || g1)` as the contract does, with no `cor`."""
     problem = shape()
     outcome = runner.run(problem, tmp_path)
-    dir = problemDir(tmp_path, problem)
+    dir = problem_dir(tmp_path, problem)
     assert outcome.outcome == 'passed'
     assert sorted(path.name for path in dir.iterdir()) == [
         'R.log',
@@ -392,11 +392,11 @@ def test_each_model_shape_writes_its_draws_stan_program_and_data(shape, tmp_path
         'run.json',
         'standata.json',
     ]
-    local = [name for names in problem.localDraws().values() for name in names]
+    local = [name for names in problem.local_draws().values() for name in names]
     effects = pd.read_parquet(dir / 'locals.parquet')
     assert list(effects.columns) == ['chain', 'draw', *local]
     assert len(effects) == 4000
-    assert list(pd.read_parquet(dir / 'globals.parquet').columns)[2:] == [*problem.globalDraws()]
+    assert list(pd.read_parquet(dir / 'globals.parquet').columns)[2:] == [*problem.global_draws()]
     assert (dir / 'model.stan').read_text().startswith('// generated with brms 2.23.0')
     assert json.loads((dir / 'standata.json').read_text())['N'] == len(problem.table)
 
@@ -410,8 +410,8 @@ def test_a_summarized_factor_reaches_locals_summary_and_stays_out_of_draws_rds(
     would run to gigabytes at tens of thousands of groups. run.R runs on its own here, so the
     test reads its raw file."""
     monkeypatch.setattr(Handoff, 'FULL_GROUPS', 10)
-    handoff = Handoff(nestedProblem())
-    handoff.write(tmp_path, tinyLevels()[0])
+    handoff = Handoff(nested_problem())
+    handoff.write(tmp_path, tiny_levels()[0])
     run_r = Path(runner.__file__).with_name('run.R')
     fitted = subprocess.run(['Rscript', run_r, tmp_path], capture_output=True, text=True)
     assert fitted.returncode == 0, fitted.stderr

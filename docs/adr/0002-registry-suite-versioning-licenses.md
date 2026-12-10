@@ -1,5 +1,5 @@
 ---
-status: accepted, amended 2026-10-09, 2026-10-10, 2026-10-18, 2026-10-19, 2026-10-20, 2026-10-30, 2026-11-06 and 2026-11-19
+status: accepted, amended 2026-10-09, 2026-10-10, 2026-10-18, 2026-10-19, 2026-10-20, 2026-10-30, 2026-11-06, 2026-11-19 and 2026-12-09
 date: 2026-10-08
 ---
 
@@ -188,3 +188,9 @@ correction a benchmark change.
 - Why: in 143 of the 998 problems the largest group of some factor holds two rows. Pairs are a
   documented design, their references passed the bar, and the list carries each factor's
   smallest and largest group for a user who filters.
+
+## Amendment 2026-12-09: Python 3.12 for BayesVet
+
+- Decision: `requires-python = ">=3.12"` from release 1.0.18, and CI tests 3.12 and 3.14.
+- Why: mixedbench depends on BayesVet for the posterior track's metrics, and BayesVet's
+  arviz-stats needs 3.12.

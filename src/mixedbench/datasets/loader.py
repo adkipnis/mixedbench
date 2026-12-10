@@ -13,7 +13,7 @@ pipeline:
 a pinned Source
 -> the download from the first URL that answers (verified)     _urls, _download
 -> its tree (the source's files on disk)                       tree
--> the files holding data                                      _fetchFile | _files
+-> the files holding data                                      _fetch_file | _files
 -> every object of those files as a table (by name)            readers.read
 -> one object, a wide one stacked, as a typed table            load, _stacked, _uncoded
 """
@@ -180,7 +180,7 @@ class Loader:
         filename = source.file or Path(urlparse(urls[0]).path).name
         file = self._dir(source) / filename
         if not file.exists():
-            self._write(file, self._fetchChecked(source, urls, source.checksum))
+            self._write(file, self._fetch_checked(source, urls, source.checksum))
         self._verify(file, source.checksum)
         return file
 
@@ -199,7 +199,7 @@ class Loader:
             return [source.name, source.mirror]
         return [source.name]
 
-    def _fetchChecked(self, source: Source, urls: list[str], checksum: str | None) -> bytes:
+    def _fetch_checked(self, source: Source, urls: list[str], checksum: str | None) -> bytes:
         """Checked before the cache holds it: a cached file is checked on every load,
         so one bad download would fail its source until the cache is deleted."""
         # a host serves other bytes now and then (highstat.com to a CI runner),
@@ -207,7 +207,7 @@ class Loader:
         for attempt in range(5):
             if attempt > 0:
                 time.sleep(10)
-            data = self._fetchFirst(source, urls)
+            data = self._fetch_first(source, urls)
             if checksum is None:
                 return data
             digest = hashlib.sha256(data).hexdigest()
@@ -218,7 +218,7 @@ class Loader:
             f'not the pinned {checksum}, beginning {data[:80]!r}'
         )
 
-    def _fetchFirst(self, source: Source, urls: list[str]) -> bytes:
+    def _fetch_first(self, source: Source, urls: list[str]) -> bytes:
         for url in urls:
             data = self.fetch(url)
             if data is not None:
@@ -305,7 +305,7 @@ class Loader:
             candidates = [root]
             if root.is_dir():
                 candidates = root.rglob('*')
-        files = [f for f in candidates if f.is_file() and readers.isData(f, cran=cran)]
+        files = [f for f in candidates if f.is_file() and readers.is_data(f, cran=cran)]
         return sorted(files)
 
     # ------------------------------------------------------------------------------------------
@@ -335,12 +335,12 @@ class Loader:
             obj, table = self._read(source)[name]
             return obj.file, table
         row = self.manifest[source, name]
-        file = self._fetchFile(source, row)
+        file = self._fetch_file(source, row)
         self._verify(file, row.sha256)
         tables, _ = readers.read(file, row.file, layout=source.layout, cran=source.kind == 'cran')
         return row.file, tables[name]
 
-    def _fetchFile(self, source: Source, row: ManifestRow) -> Path:
+    def _fetch_file(self, source: Source, row: ManifestRow) -> Path:
         """A git source's file comes alone from GitHub's raw URL,
         under `files/` so it never passes for an extracted `tree/`."""
         if source.kind != 'git':
@@ -349,7 +349,7 @@ class Loader:
         if not file.exists():
             revision = f'https://raw.githubusercontent.com/{self._repo(source)}/{source.pin}'
             url = f'{revision}/{quote(row.file)}'
-            self._write(file, self._fetchChecked(source, [url], row.sha256))
+            self._write(file, self._fetch_checked(source, [url], row.sha256))
         return file
 
     @staticmethod

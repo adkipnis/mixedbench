@@ -30,7 +30,7 @@ def url(label: str) -> str:
     return f'https://example.org/{label}.csv'
 
 
-def urlSource(label: str, checksum: str) -> Source:
+def url_source(label: str, checksum: str) -> Source:
     """A url source as `registry.sources()` reads one: the file's sha256 is pin and checksum."""
     return Source(kind='url', name=url(label), pin=checksum, checksum=checksum)
 
@@ -40,10 +40,10 @@ def test_the_wrong_checksum_and_the_missing_source_are_reported_and_nothing_else
     host no longer has fail; a good source passes, and a pinned source no registry object
     loads from is never fetched, so its absence opens no issue."""
     sources = {
-        'good': urlSource('good', sha(TABLE)),
-        'tampered': urlSource('tampered', '0' * 64),
-        'gone': urlSource('gone', sha(TABLE)),
-        'unused': urlSource('unused', sha(TABLE)),
+        'good': url_source('good', sha(TABLE)),
+        'tampered': url_source('tampered', '0' * 64),
+        'gone': url_source('gone', sha(TABLE)),
+        'unused': url_source('unused', sha(TABLE)),
     }
     registered = ['good', 'tampered', 'gone']
     manifest = {}

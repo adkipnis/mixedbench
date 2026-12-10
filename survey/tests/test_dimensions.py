@@ -7,12 +7,12 @@ import numpy as np
 import pandas as pd
 import pytest
 from conftest import GENERATED, parsed, tables
-from dimensions import DIMENSION_COLUMNS, fitAlpha
+from dimensions import DIMENSION_COLUMNS, fit_alpha
 from hypothesis import given, settings
 from measure import Measurer
 
 
-def measuredDimensions(table: pd.DataFrame, cells: dict) -> pd.DataFrame:
+def measured_dimensions(table: pd.DataFrame, cells: dict) -> pd.DataFrame:
     """The dimensions.csv rows of one registry row, by factor; a statistic left out is blank."""
     measured = dimensions.measure(Measurer(table, parsed(cells)))
     return pd.DataFrame(measured, columns=DIMENSION_COLUMNS).set_index('factor')
@@ -52,7 +52,7 @@ def test_alpha_by_moment_matching(herds, rows):
     region, herd = dimensions.measure(Measurer(herds, parsed(rows[0])))
     assert region['alpha'] == pytest.approx(65.0, abs=1e-3)
     assert herd['alpha'] == pytest.approx(4.4118, abs=1e-3)
-    assert fitAlpha(pd.Series([10, 10, 10, 10])) == float('inf')
+    assert fit_alpha(pd.Series([10, 10, 10, 10])) == float('inf')
 
 
 @pytest.mark.parametrize('alpha', [0.3, 2.0, 20.0])
@@ -62,7 +62,7 @@ def test_alpha_recovers_the_generating_concentration(alpha):
     rng = np.random.default_rng(0)
     proportions = rng.dirichlet(np.full(2000, alpha))
     sizes = pd.Series(np.round(proportions * 1e7).astype(int))
-    assert fitAlpha(sizes) == pytest.approx(alpha, rel=0.1)
+    assert fit_alpha(sizes) == pytest.approx(alpha, rel=0.1)
 
 
 @pytest.mark.parametrize(
@@ -97,7 +97,7 @@ def test_design_columns_of_the_documented_model_and_of_the_whole_table(herds, ro
     assert (model2['d_doc'], model2['d_all']) == (3, 10)
 
 
-def unitLength(design: np.ndarray) -> np.ndarray:
+def unit_length(design: np.ndarray) -> np.ndarray:
     return design / np.linalg.norm(design, axis=0)
 
 
@@ -113,7 +113,7 @@ def test_the_condition_index_of_the_documented_design(herds, rows):
         np.ones(len(herds)), weight - weight.mean(),
         breed == 'hereford', breed == 'holstein', breed == 'jersey',
     ]).astype(float)  # fmt: skip
-    singular = np.linalg.svd(unitLength(design), compute_uv=False)
+    singular = np.linalg.svd(unit_length(design), compute_uv=False)
     dimension = dimensions.measure(Measurer(herds, parsed(weighed)))[0]
     assert dimension['condition_doc'] == round(singular[0] / singular[-1], 4)
     alone = weighed | {'ignore': 'id;region;feed;parity;sick'}
@@ -179,7 +179,7 @@ def test_the_condition_index_of_a_design_frame(design, condition):
     itself. Scaled to unit length, the intercept and x = (0, 0, 0, 1) have the Gram matrix
     [[1, 1/2], [1/2, 1]], whose eigenvalues 3/2 and 1/2 give the index √3. A wider design needs
     no decomposition, and a flat table's date strings give tens of thousands of contrasts."""
-    assert dimensions.computeConditionIndex(pd.DataFrame(design)) == condition
+    assert dimensions.compute_condition_index(pd.DataFrame(design)) == condition
 
 
 def test_no_condition_index_where_the_contract_builds_no_problem(herds, rows):
@@ -187,10 +187,10 @@ def test_no_condition_index_where_the_contract_builds_no_problem(herds, rows):
     on every measured row leaves no row complete in every column: only the documented design
     exists."""
     refused = rows[1] | {'response': 'breed', 'response_type': 'categorical', 'trials': '', 'covariates': 'weight'}  # fmt: skip
-    conditions = measuredDimensions(herds, refused)[['condition_doc', 'condition_all']]
+    conditions = measured_dimensions(herds, refused)[['condition_doc', 'condition_all']]
     assert conditions.isna().all().all()
     empty = pd.Categorical([None] * len(herds), categories=['low', 'high'], ordered=True)
-    herd = measuredDimensions(herds.assign(empty=empty), rows[1]).loc['herd']
+    herd = measured_dimensions(herds.assign(empty=empty), rows[1]).loc['herd']
     assert herd['condition_doc'] >= 1
     assert pd.isna(herd['condition_all'])
 
@@ -200,6 +200,6 @@ def test_no_condition_index_where_the_contract_builds_no_problem(herds, rows):
 def test_a_condition_index_is_at_least_one(table):
     """Whatever the columns, the largest singular value is at least the smallest."""
     documented = GENERATED | {'covariates': 'x;o'}
-    dimensions = measuredDimensions(table, documented)
+    dimensions = measured_dimensions(table, documented)
     for condition in ('condition_doc', 'condition_all'):
         assert (dimensions[condition].dropna() >= 1).all(), condition

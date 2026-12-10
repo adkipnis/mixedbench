@@ -10,7 +10,7 @@ The draws stay under `references/`.
 
 pipeline:
 ---------
-a candidate id or its index in the list           _resolveId
+a candidate id or its index in the list           _resolve_id
 -> its reference run, a directory with run.json   run
 -> the record of each run, by its id and hash     _records
 -> one row per candidate, in list order           collect
@@ -33,7 +33,7 @@ from pathlib import Path
 import pandas as pd
 from mixedbench import references, suite
 from mixedbench.references import Outcome
-from mixedbench.registry.row import readCsv, writeCsv
+from mixedbench.registry.row import read_csv, write_csv
 
 # =====================================================================================
 # the driver
@@ -44,7 +44,7 @@ class Driver:
     """The reference runs of a candidate list, a directory each under `dir`."""
 
     def __init__(self, candidates: Path, dir: Path) -> None:
-        self.candidates = readCsv(candidates)
+        self.candidates = read_csv(candidates)
         self.dir = dir
 
     # ---------------------------------------------------------------------------------
@@ -52,11 +52,11 @@ class Driver:
     # ---------------------------------------------------------------------------------
 
     def run(self, name: str, cache: Path) -> Outcome:
-        id = self._resolveId(name)
+        id = self._resolve_id(name)
         problem = suite.load(id, cache)
         return references.run(problem, self.dir)
 
-    def _resolveId(self, name: str) -> str:
+    def _resolve_id(self, name: str) -> str:
         """An all-digit name is an index. No id is all digits."""
         if name.isdigit():
             return self.candidates['id'].iloc[int(name)]
@@ -83,18 +83,18 @@ class Driver:
         table = pd.DataFrame(rows, columns=columns)
         # integers, though a run that ended at the cap or an error counts no divergences
         table = table.astype({'divergences': 'Int64'})
-        writeCsv(table, file)
+        write_csv(table, file)
 
     def freeze(self, references: Path, file: Path) -> None:
         """Writes the candidates whose run passed, in list order with the list's columns.
         Raises where `references` was collected for another list."""
-        records = readCsv(references)
+        records = read_csv(references)
         listed = list(zip(self.candidates['id'], self.candidates['contract_hash']))
         recorded = list(zip(records['id'], records['contract_hash']))
         if recorded != listed:
             raise ValueError(f'{references} records another candidate list: collect it again')
         passed = (records['outcome'] == 'passed').to_numpy()
-        writeCsv(self.candidates[passed], file)
+        write_csv(self.candidates[passed], file)
 
     def _records(self) -> dict[tuple[str, str], dict]:
         """Keyed by id and contract hash: a run made before its problem's hash moved is
