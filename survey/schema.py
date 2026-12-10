@@ -22,12 +22,12 @@ from mixedbench.registry.row import COLUMNS, ResponseType
 class Table:
     name: str
     columns: tuple[str, ...]  # in file order
-    scriptColumns: tuple[str, ...]  # filled by the merge; an agent writes the others
+    script_columns: tuple[str, ...]  # filled by the merge; an agent writes the others
     key: tuple[str, ...]
 
     @property
-    def agentColumns(self) -> tuple[str, ...]:
-        return tuple(c for c in self.columns if c not in self.scriptColumns)
+    def agent_columns(self) -> tuple[str, ...]:
+        return tuple(c for c in self.columns if c not in self.script_columns)
 
 
 # One row per dataset and documented model, the documented model first, at most three.
@@ -37,14 +37,14 @@ REGISTRY = Table(
     # tier from sources.yaml; sources: `source:object` of every confirmed duplicate folded into
     # this row, the row's own first; reader: the loader's route; license: the source's, through
     # LICENSES
-    scriptColumns=('tier', 'sources', 'reader', 'license'),
+    script_columns=('tier', 'sources', 'reader', 'license'),
     key=('source', 'object', 'model_index'),
 )
 
 EXCLUDED = Table(
     name='excluded',
     columns=('source', 'tier', 'object', 'reason', 'detail'),
-    scriptColumns=('tier',),
+    script_columns=('tier',),
     key=('source', 'object'),
 )
 
@@ -52,7 +52,7 @@ EXCLUDED = Table(
 DUPLICATES = Table(
     name='duplicates',
     columns=('source_a', 'object_a', 'source_b', 'object_b', 'verdict', 'notes'),
-    scriptColumns=(),
+    script_columns=(),
     key=('source_a', 'object_a', 'source_b', 'object_b'),
 )
 
@@ -60,7 +60,7 @@ DUPLICATES = Table(
 DROPPED = Table(
     name='dropped',
     columns=('source', 'tier', 'object', 'reason'),
-    scriptColumns=('tier',),
+    script_columns=('tier',),
     key=('source', 'object'),
 )
 
@@ -68,7 +68,7 @@ DROPPED = Table(
 FLAT_VERDICTS = Table(
     name='flat_verdicts',
     columns=('source', 'tier', 'object', 'verdict', 'evidence'),
-    scriptColumns=('tier',),
+    script_columns=('tier',),
     key=('source', 'object'),
 )
 
@@ -77,7 +77,7 @@ FLAT_VERDICTS = Table(
 FLAT_RESPONSES = Table(
     name='flat_responses',
     columns=('source', 'tier', 'object', 'response', 'evidence', 'response_type', 'trials'),
-    scriptColumns=('tier',),
+    script_columns=('tier',),
     key=('source', 'object'),
 )
 

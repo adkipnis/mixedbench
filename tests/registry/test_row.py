@@ -9,23 +9,23 @@ import pandas as pd
 import pytest
 from mixedbench import registry
 from mixedbench.datasets import Stack
-from mixedbench.registry.row import Row, SlopeTerm, parts, readCsv, writeCsv
+from mixedbench.registry.row import Row, SlopeTerm, parts, read_csv, write_csv
 
-from .conftest import installedRow
+from .conftest import installed_row
 
 
 def test_the_dialect_round_trips_an_empty_cell_and_a_cell_with_a_comma(tmp_path: Path) -> None:
     """Every cell is a quoted string and the empty cell stays `''`, never NaN: a `notes` cell
     may hold commas and quotes, and `Row.parse` reads an empty `family` as the rule."""
     table = pd.DataFrame({'family': ['', 'student'], 'notes': ['a, "b"', '']})
-    writeCsv(table, tmp_path / 'rows.csv')
-    assert readCsv(tmp_path / 'rows.csv').equals(table)
+    write_csv(table, tmp_path / 'rows.csv')
+    assert read_csv(tmp_path / 'rows.csv').equals(table)
 
 
 def test_an_installed_row_has_its_lists_split_and_its_types_as_a_mapping() -> None:
     """lme4 VerbAgg #1 fills every list column: two folded sources, two grouping factors, six
     interactions, an ignored column declared ordered."""
-    row = installedRow('lme4/VerbAgg/1')
+    row = installed_row('lme4/VerbAgg/1')
     assert row.sources == ('lme4:VerbAgg', 'mixedmodels_jl:verbagg.arrow')
     assert row.response_type == 'binary'
     assert row.grouping_factors == ('id', 'item')
@@ -40,13 +40,13 @@ def test_an_installed_row_has_its_lists_split_and_its_types_as_a_mapping() -> No
 def test_a_composite_term_splits_into_its_parts() -> None:
     """nlme Alfalfa's whole plots are `Block:Variety`, no column of the table: the term keeps
     its name and `parts` gives the columns it combines."""
-    row = installedRow('nlme/Alfalfa/1')
+    row = installed_row('nlme/Alfalfa/1')
     assert row.grouping_factors == ('Block', 'Block:Variety')
     assert parts(row.grouping_factors[1]) == ('Block', 'Variety')
 
 
-def verbAggCells() -> dict[str, str]:
-    cells = readCsv(registry.path('registry.csv'))
+def verb_agg_cells() -> dict[str, str]:
+    cells = read_csv(registry.path('registry.csv'))
     return cells[cells['object'] == 'VerbAgg'].iloc[0].to_dict()
 
 
@@ -93,7 +93,7 @@ def test_a_cell_the_grammar_refuses_raises_naming_the_row_and_the_column(
 ) -> None:
     """The merge keeps such a cell out of the registry; a hand edit or a scratch registry can
     still carry one, and the reader must say where instead of returning a wrong row."""
-    cells = verbAggCells() | {column: text}
+    cells = verb_agg_cells() | {column: text}
     with pytest.raises(ValueError) as info:
         Row.parse(cells)
     key = f'lme4 VerbAgg {cells["model_index"]}'  # the row as the file names it
@@ -106,7 +106,7 @@ def test_a_row_carries_its_slope_terms_structured_and_its_verification() -> None
     composite factor stays one term."""
     slopes = 'Anger|id;btype||item;situ|id:item'
     factors = 'id;item;id:item'
-    cells = verbAggCells() | {
+    cells = verb_agg_cells() | {
         'grouping_factors': factors,
         'random_slopes': slopes,
         'verified': 'hand',
@@ -123,7 +123,7 @@ def test_a_row_carries_its_slope_terms_structured_and_its_verification() -> None
 def test_a_declared_order_parses_into_the_columns_levels_lowest_first() -> None:
     """A text column loads its levels in alphabetical order, so `types` declares the order of
     an ordinal one (#167); the loader builds it into the column's dtype."""
-    cells = verbAggCells() | {'types': 'resp=ordered:no<perhaps<yes'}
+    cells = verb_agg_cells() | {'types': 'resp=ordered:no<perhaps<yes'}
     row = Row.parse(cells)
     assert row.types == {'resp': ('no', 'perhaps', 'yes')}
 
@@ -133,14 +133,14 @@ def test_a_stack_cell_parses_into_its_measures_its_occasion_and_its_unit() -> No
     occasion order, the occasion column with its values and the unit column, named after the
     arguments of R's `stats::reshape`; the loader stacks by it and the blank cell is no stack."""
     cell = 'varying=bdi:bdi.2m<bdi.4m;varying=wt:wt2<wt4;times=time:2<4;idvar=subject'
-    row = Row.parse(verbAggCells() | {'stack': cell})
+    row = Row.parse(verb_agg_cells() | {'stack': cell})
     assert row.stack == Stack(
         varying={'bdi': ('bdi.2m', 'bdi.4m'), 'wt': ('wt2', 'wt4')},
         timevar='time',
         times=('2', '4'),
         idvar='subject',
     )
-    assert Row.parse(verbAggCells() | {'stack': ''}).stack is None
+    assert Row.parse(verb_agg_cells() | {'stack': ''}).stack is None
 
 
 def test_a_slope_on_a_column_whose_name_has_spaces_is_one_covariate() -> None:
@@ -148,7 +148,11 @@ def test_a_slope_on_a_column_whose_name_has_spaces_is_one_covariate() -> None:
     bars, not whitespace, separate the covariate from the factor."""
     covariates = 'activity 1;Age centered about 13 years'
     slopes = 'activity 1|id;Age centered about 13 years||item'
-    cells = verbAggCells() | {'covariates': covariates, 'random_slopes': slopes, 'interactions': ''}
+    cells = verb_agg_cells() | {
+        'covariates': covariates,
+        'random_slopes': slopes,
+        'interactions': '',
+    }
     row = Row.parse(cells)
     assert row.random_slopes == (
         SlopeTerm(covariate='activity 1', factor='id', correlated=True),
@@ -159,7 +163,7 @@ def test_a_slope_on_a_column_whose_name_has_spaces_is_one_covariate() -> None:
 def test_a_row_names_its_problem() -> None:
     """The problem id is the row's: the contract, the admission and the candidate test key on
     it, so it is written once."""
-    row = installedRow('lme4/VerbAgg/1')
+    row = installed_row('lme4/VerbAgg/1')
     assert row.id == 'lme4/VerbAgg/1'
 
 
@@ -167,6 +171,6 @@ def test_a_missing_cell_parses_into_each_columns_codes() -> None:
     """A source may write a missing value as an ordinary one, which the row declares per
     column of its table (#210); a column's second code is a second entry, the loader reads
     each as missing and the blank cell declares none."""
-    row = Row.parse(verbAggCells() | {'missing': 'dep=-9;dep=-8;score=?'})
+    row = Row.parse(verb_agg_cells() | {'missing': 'dep=-9;dep=-8;score=?'})
     assert row.missing == {'dep': ('-9', '-8'), 'score': ('?',)}
-    assert Row.parse(verbAggCells() | {'missing': ''}).missing == {}
+    assert Row.parse(verb_agg_cells() | {'missing': ''}).missing == {}

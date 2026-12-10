@@ -3,7 +3,7 @@
 pipeline:
 ---------
 registry.csv
--> cells as strings                     readCsv
+-> cells as strings                     read_csv
 -> typed Row | refused cells            Row.parse | Row.refusals
 """
 
@@ -37,11 +37,11 @@ Verified = Literal['hand', 'high', 'second-reading']
 # csv helpers
 # =====================================================================================
 # every cell is a quoted string and reads back exactly as written.
-def readCsv(path: Path) -> pd.DataFrame:
+def read_csv(path: Path) -> pd.DataFrame:
     return pd.read_csv(path, dtype=str, keep_default_na=False)
 
 
-def writeCsv(table: pd.DataFrame, path: Path) -> None:
+def write_csv(table: pd.DataFrame, path: Path) -> None:
     table.to_csv(path, index=False, quoting=csv.QUOTE_ALL)
 
 
@@ -54,13 +54,13 @@ COLUMN_LIST_COLUMNS = ('covariates', 'ignore')
 TERM_COLUMNS = ('grouping_factors', 'interactions')
 
 
-def splitList(text: str) -> tuple[str, ...]:
+def split_list(text: str) -> tuple[str, ...]:
     """A `;`-list: `a;b` -> (a, b), the empty cell the empty list."""
     return tuple(t.strip() for t in text.split(';') if t.strip())
 
 
-def joinList(values: tuple) -> str:
-    """A `;`-list as `splitList` reads it: (a, b) -> `a;b`."""
+def join_list(values: tuple) -> str:
+    """A `;`-list as `split_list` reads it: (a, b) -> `a;b`."""
     return ';'.join(str(value) for value in values)
 
 
@@ -90,19 +90,19 @@ class SlopeTerm:
         return cls(match['covariate'], match['factor'], correlated=match['bars'] == '|')
 
 
-def parseTypes(text: str) -> dict[str, ColumnType | Levels]:
+def parse_types(text: str) -> dict[str, ColumnType | Levels]:
     """`col=categorical;col2=ordered:a<b` -> {col: 'categorical', col2: (a, b)}:
     a declared order stands for its column's kind."""
     types = {}
-    for column, kind, order in splitTypes(text):
+    for column, kind, order in split_types(text):
         types[column] = tuple(order.split('<')) if order else kind
     return types
 
 
-def splitTypes(text: str) -> list[tuple[str, str, str]]:
+def split_types(text: str) -> list[tuple[str, str, str]]:
     """`col=kind` or `col=kind:a<b` per entry -> (col, kind, 'a<b' or '')."""
     entries = []
-    for entry in splitList(text):
+    for entry in split_list(text):
         column, _, declared = entry.partition('=')
         kind, _, order = declared.partition(':')
         entries.append((column.strip(), kind.strip(), order.strip()))
@@ -114,13 +114,13 @@ def splitTypes(text: str) -> list[tuple[str, str, str]]:
 STACK_KEYS = ('varying', 'times', 'idvar')
 
 
-def parseStack(text: str) -> Stack | None:
+def parse_stack(text: str) -> Stack | None:
     """`varying=bdi:bdi.2m<bdi.4m;times=time:2<4;idvar=subject` -> a Stack; the empty cell None."""
     if text == '':
         return None
     varying = {}
-    for entry in splitList(text):
-        key, name, listed = stackEntry(entry)
+    for entry in split_list(text):
+        key, name, listed = stack_entry(entry)
         if key == 'varying':
             varying[name] = listed
         elif key == 'times':
@@ -130,7 +130,7 @@ def parseStack(text: str) -> Stack | None:
     return Stack(varying, timevar, times, idvar)
 
 
-def stackEntry(entry: str) -> tuple[str, str, tuple[str, ...]]:
+def stack_entry(entry: str) -> tuple[str, str, tuple[str, ...]]:
     """`key=name:a<b` -> (key, name, (a, b)); `idvar=name` -> ('idvar', name, ())."""
     key, _, declared = entry.partition('=')
     name, _, order = declared.partition(':')
@@ -138,17 +138,17 @@ def stackEntry(entry: str) -> tuple[str, str, tuple[str, ...]]:
     return key.strip(), name.strip(), listed
 
 
-def parseMissing(text: str) -> dict[str, Codes]:
+def parse_missing(text: str) -> dict[str, Codes]:
     """`dep=-9;dep=-8;score=?` -> {dep: (-9, -8), score: (?,)}: a column's second code is a
     second entry."""
     missing = {}
-    for entry in splitList(text):
-        column, code = missingEntry(entry)
+    for entry in split_list(text):
+        column, code = missing_entry(entry)
         missing[column] = (*missing.get(column, ()), code)
     return missing
 
 
-def missingEntry(entry: str) -> tuple[str, str]:
+def missing_entry(entry: str) -> tuple[str, str]:
     """`column=code` -> (column, code)."""
     column, _, code = entry.partition('=')
     return column.strip(), code.strip()
@@ -204,13 +204,13 @@ class Row:
             raise ValueError('; '.join(f'registry row {key}, column {c}: {r}' for c, r in refusals))
         typed = dict(cells)
         for column in ('sources', *COLUMN_LIST_COLUMNS, *TERM_COLUMNS):
-            typed[column] = splitList(cells[column])
+            typed[column] = split_list(cells[column])
         typed['model_index'] = int(cells['model_index'])
-        typed['types'] = parseTypes(cells['types'])
-        typed['stack'] = parseStack(cells['stack'])
-        typed['missing'] = parseMissing(cells['missing'])
+        typed['types'] = parse_types(cells['types'])
+        typed['stack'] = parse_stack(cells['stack'])
+        typed['missing'] = parse_missing(cells['missing'])
         typed['random_slopes'] = tuple(
-            SlopeTerm.parse(t) for t in splitList(cells['random_slopes'])
+            SlopeTerm.parse(t) for t in split_list(cells['random_slopes'])
         )
         return cls(**typed)
 
@@ -224,54 +224,54 @@ class Row:
             refusals.append(('response_type', f'not a response type: {cells["response_type"]}'))
         if cells['family'] not in ('', *get_args(Family)):
             refusals.append(('family', f'not a family: {cells["family"]}'))
-        for _, kind, order in splitTypes(cells['types']):
+        for _, kind, order in split_types(cells['types']):
             if kind not in get_args(ColumnType):
                 refusals.append(('types', f'not a column type: {kind}'))
             elif order and kind != 'ordered':
                 refusals.append(('types', f'an order on a {kind} column'))
         for column in TERM_COLUMNS:
-            for term in splitList(cells[column]):
+            for term in split_list(cells[column]):
                 if '' in parts(term):
                     refusals.append((column, f'a term with an empty part: {term}'))
-        for term in splitList(cells['random_slopes']):
-            refusals += Row.slopeRefusals(cells, term)
-        terms = [term for term in splitList(cells['random_slopes']) if SLOPE_TERM.fullmatch(term)]
+        for term in split_list(cells['random_slopes']):
+            refusals += Row.slope_refusals(cells, term)
+        terms = [term for term in split_list(cells['random_slopes']) if SLOPE_TERM.fullmatch(term)]
         slopes = [SlopeTerm.parse(term) for term in terms]
-        for factor in splitList(cells['grouping_factors']):
+        for factor in split_list(cells['grouping_factors']):
             kinds = {slope.correlated for slope in slopes if slope.factor == factor}
             if len(kinds) == 2:
                 refusals.append(('random_slopes', f'{factor} mixes | and || slopes'))
-        covariates = splitList(cells['covariates'])
-        for term in splitList(cells['interactions']):
+        covariates = split_list(cells['covariates'])
+        for term in split_list(cells['interactions']):
             for part in parts(term):
                 if part != '' and part not in covariates:
                     refusals.append(('interactions', f'{part} is not a covariate'))
         # a column is a grouping factor or a covariate, never both;
         # but a part of a composite factor may be a covariate
-        for factor in splitList(cells['grouping_factors']):
+        for factor in split_list(cells['grouping_factors']):
             if factor in covariates:
                 refusals.append(('grouping_factors', f'{factor} is also a covariate'))
         # a model never takes its response as a covariate
         if cells['response'] in covariates:
             refusals.append(('covariates', f'{cells["response"]} is also the response'))
-        refusals += Row.stackRefusals(cells['stack'])
-        for entry in splitList(cells['missing']):
-            if '' in missingEntry(entry):
+        refusals += Row.stack_refusals(cells['stack'])
+        for entry in split_list(cells['missing']):
+            if '' in missing_entry(entry):
                 refusals.append(('missing', f'not a column and its code: {entry}'))
         if cells['verified'] not in get_args(Verified):
             refusals.append(('verified', f'not a verification: {cells["verified"]}'))
         return refusals
 
     @staticmethod
-    def stackRefusals(text: str) -> list[tuple[str, str]]:
+    def stack_refusals(text: str) -> list[tuple[str, str]]:
         """A stack names `times` and `idvar` once and at least one `varying`, each list as long
         as `times`, every name filled and no time twice."""
         if text == '':
             return []
         refusals = []
         entries = []
-        for entry in splitList(text):
-            key, name, listed = stackEntry(entry)
+        for entry in split_list(text):
+            key, name, listed = stack_entry(entry)
             entries.append((key, name, listed))
             if key not in STACK_KEYS:
                 refusals.append(('stack', f'not a stack key: {key}'))
@@ -295,16 +295,16 @@ class Row:
         return refusals
 
     @staticmethod
-    def slopeRefusals(cells: dict[str, str], term: str) -> list[tuple[str, str]]:
+    def slope_refusals(cells: dict[str, str], term: str) -> list[tuple[str, str]]:
         """A slope term is `x|g` or `x||g`, `x` a covariate and `g` a grouping factor of its
         row."""
         if SLOPE_TERM.fullmatch(term) is None:
             return [('random_slopes', f'not a slope term: {term}')]
         slope = SlopeTerm.parse(term)
         refusals = []
-        if slope.covariate not in splitList(cells['covariates']):
+        if slope.covariate not in split_list(cells['covariates']):
             refusals.append(('random_slopes', f'{slope.covariate} is not a covariate'))
-        if slope.factor not in splitList(cells['grouping_factors']):
+        if slope.factor not in split_list(cells['grouping_factors']):
             refusals.append(('random_slopes', f'{slope.factor} is not a grouping factor'))
         return refusals
 

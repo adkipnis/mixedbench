@@ -10,13 +10,13 @@ none, so two tables of equal row count and column cardinalities may be copies to
 pipeline:
 ---------
 a table
--> its row count, cardinalities and distinctive values  profileTable
+-> its row count, cardinalities and distinctive values  profile_table
 the profiles of every registry object
--> pairs of equal row count and cardinalities           _pairBySignature
--> pairs that share enough rare values                  _pairByRareValues
--> of them, pairs of similar row counts                 _haveSimilarRows
--> and most distinctive values shared                   _shareMostValues
--> the pairs that may be copies, in the profiles' order findPairs
+-> pairs of equal row count and cardinalities           _pair_by_signature
+-> pairs that share enough rare values                  _pair_by_rare_values
+-> of them, pairs of similar row counts                 _have_similar_rows
+-> and most distinctive values shared                   _share_most_values
+-> the pairs that may be copies, in the profiles' order find_pairs
 """
 
 from __future__ import annotations
@@ -56,32 +56,32 @@ class Profile:
 
 
 # =====================================================================================
-# profileTable: table -> cardinalities and distinctive values -> sample
+# profile_table: table -> cardinalities and distinctive values -> sample
 # =====================================================================================
-def profileTable(table: pd.DataFrame) -> Profile:
+def profile_table(table: pd.DataFrame) -> Profile:
     cardinalities = []
     parts = [np.empty(0, np.uint64)]
     for name in table.columns:
         distinct = pd.Series(table[name].dropna().unique())
         cardinalities.append(len(distinct))
-        parts.append(_hashValues(distinct))
+        parts.append(_hash_values(distinct))
     values = np.unique(np.concatenate(parts))
     rate = min(1.0, CAP / max(len(values), 1))
     return Profile(len(table), tuple(sorted(cardinalities)), values[values <= _cut(rate)], rate)
 
 
-def _hashValues(distinct: pd.Series) -> np.ndarray:
+def _hash_values(distinct: pd.Series) -> np.ndarray:
     """Each kind of value hashes under its own tag, so the label '1001' never meets 1001."""
     if pd.api.types.is_bool_dtype(distinct) or pd.api.types.is_datetime64_any_dtype(distinct):
         return np.empty(0, np.uint64)
     if pd.api.types.is_numeric_dtype(distinct):
         values = distinct.to_numpy(dtype=float)
         values = values[np.isfinite(values)]
-        return np.concatenate([_hashFloats(values), _hashIntegers(values)])
-    return _hashLabels(distinct)
+        return np.concatenate([_hash_floats(values), _hash_integers(values)])
+    return _hash_labels(distinct)
 
 
-def _hashFloats(values: np.ndarray) -> np.ndarray:
+def _hash_floats(values: np.ndarray) -> np.ndarray:
     """Non-integer numbers to four significant digits, the fourth nonzero: float32 storage keeps
     them, and a number written to fewer digits is too common to tell tables apart."""
     fractional = values[(values != np.rint(values)) & (values != 0)]
@@ -95,7 +95,7 @@ def _hashFloats(values: np.ndarray) -> np.ndarray:
     return pd.util.hash_array(np.unique(codes))
 
 
-def _hashIntegers(values: np.ndarray) -> np.ndarray:
+def _hash_integers(values: np.ndarray) -> np.ndarray:
     """Integers of 1000 or more from a column whose integers fill less than half their range,
     as identifiers and years do; a dense run of counts or codes is in every table."""
     integers = np.unique(values[values == np.rint(values)])
@@ -108,7 +108,7 @@ def _hashIntegers(values: np.ndarray) -> np.ndarray:
     return pd.util.hash_array(large.astype(np.int64) * 4 + 2)
 
 
-def _hashLabels(distinct: pd.Series) -> np.ndarray:
+def _hash_labels(distinct: pd.Series) -> np.ndarray:
     """Labels of four or more characters, case and padding ignored."""
     labels = distinct.astype(str).str.strip().str.lower().unique()
     labels = np.array([f's:{label}' for label in labels if len(label) >= 4], dtype=object)
@@ -121,20 +121,20 @@ def _cut(rate: float) -> np.uint64:
 
 
 # =====================================================================================
-# findPairs: profiles -> signatures or shared values -> pairs
+# find_pairs: profiles -> signatures or shared values -> pairs
 # =====================================================================================
-def findPairs(profiles: dict[Key, Profile]) -> list[tuple[Key, Key]]:
+def find_pairs(profiles: dict[Key, Profile]) -> list[tuple[Key, Key]]:
     """The pairs that may be copies, each in the profiles' order and sorted by it."""
     rank = {key: i for i, key in enumerate(profiles)}
-    pairs = set(_pairBySignature(profiles))
-    for a, b in _pairByRareValues(profiles):
+    pairs = set(_pair_by_signature(profiles))
+    for a, b in _pair_by_rare_values(profiles):
         first, second = profiles[a], profiles[b]
-        if _haveSimilarRows(first, second) and _shareMostValues(first, second):
+        if _have_similar_rows(first, second) and _share_most_values(first, second):
             pairs.add((a, b))
     return sorted(pairs, key=lambda pair: (rank[pair[0]], rank[pair[1]]))
 
 
-def _pairBySignature(profiles: dict[Key, Profile]) -> list[tuple[Key, Key]]:
+def _pair_by_signature(profiles: dict[Key, Profile]) -> list[tuple[Key, Key]]:
     groups = defaultdict(list)  # (rows, cardinalities) -> its objects in the profiles' order
     for key, profile in profiles.items():
         groups[profile.rows, profile.cardinalities].append(key)
@@ -144,7 +144,7 @@ def _pairBySignature(profiles: dict[Key, Profile]) -> list[tuple[Key, Key]]:
     return pairs
 
 
-def _pairByRareValues(profiles: dict[Key, Profile]) -> list[tuple[Key, Key]]:
+def _pair_by_rare_values(profiles: dict[Key, Profile]) -> list[tuple[Key, Key]]:
     """Pairs that share MIN_SHARED values held by at most COMMON objects: comparing every pair
     of a thousand tables in full would take too long."""
     holders = defaultdict(list)
@@ -159,12 +159,12 @@ def _pairByRareValues(profiles: dict[Key, Profile]) -> list[tuple[Key, Key]]:
     return [pair for pair, count in shared.items() if count >= MIN_SHARED]
 
 
-def _haveSimilarRows(a: Profile, b: Profile) -> bool:
+def _have_similar_rows(a: Profile, b: Profile) -> bool:
     """A table much larger than another holds most of its distinctive values by chance."""
     return min(a.rows, b.rows) >= MIN_ROW_RATIO * max(a.rows, b.rows)
 
 
-def _shareMostValues(a: Profile, b: Profile) -> bool:
+def _share_most_values(a: Profile, b: Profile) -> bool:
     cut = _cut(min(a.rate, b.rate))
     left = a.values[a.values <= cut]
     right = b.values[b.values <= cut]

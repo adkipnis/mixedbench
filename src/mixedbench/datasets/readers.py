@@ -13,7 +13,7 @@ An object that is no table is kept by name as None, so a source still lists it.
 pipeline:
 ---------
 a file in a source's tree
--> data, not documentation                               isData
+-> data, not documentation                               is_data
 -> its format family, by suffix and folder               read
 -> every object of the file as a table (by name)         _RFile | _DataFolder | PandasFile .read
 """
@@ -68,7 +68,7 @@ def read(
     return PandasFile.read(file, label, layout), 'pandas'
 
 
-def isData(file: Path, *, cran: bool = False) -> bool:
+def is_data(file: Path, *, cran: bool = False) -> bool:
     """What utils::data() reads in a CRAN package's data/ folder, elsewhere what R or pandas
     read less documentation, and never Stan initial values or a zip's resource forks."""
     readable = R_FILES | TABLE_FILES
@@ -80,7 +80,7 @@ def isData(file: Path, *, cran: bool = False) -> bool:
         return False
     if cran:
         return True
-    return not isDoc(file) and not _describesSibling(file)
+    return not is_doc(file) and not _describes_sibling(file)
 
 
 def numbers(values: pd.Series) -> pd.Series:
@@ -94,14 +94,14 @@ def numbers(values: pd.Series) -> pd.Series:
     return values.astype('float64')
 
 
-def _readCsv(file: Path, **options) -> pd.DataFrame:
+def _read_csv(file: Path, **options) -> pd.DataFrame:
     """pandas' C reader, its floats parsed by Python's float() (`round_trip`), not by pandas'
     own conversion, which numbers() avoids. A column is typed whole, not chunk by chunk,
     where a column of numbers that turns to words would mix types."""
     return pd.read_csv(file, engine='c', float_precision='round_trip', low_memory=False, **options)
 
 
-def _readFixedWidth(file: Path, **options) -> pd.DataFrame:
+def _read_fixed_width(file: Path, **options) -> pd.DataFrame:
     """read_fwf's table, its float columns read again as text and made numbers,
     since read_fwf has no C engine to parse them by float()."""
     table = pd.read_fwf(file, **options)
@@ -110,7 +110,7 @@ def _readFixedWidth(file: Path, **options) -> pd.DataFrame:
     return table.assign(**{column: numbers(text[column]) for column in floats})
 
 
-def isDoc(file: Path) -> bool:
+def is_doc(file: Path) -> bool:
     """Markdown and reST, a `.txt` named like documentation (`codebook.txt`),
     and a suffix-less file in capitals (`README`, `LICENSE`), but no dotfile."""
     suffix = file.suffix.lower()
@@ -121,7 +121,7 @@ def isDoc(file: Path) -> bool:
     return suffix == '' and file.name.isupper()
 
 
-def _describesSibling(file: Path) -> bool:
+def _describes_sibling(file: Path) -> bool:
     """A `.txt` named after a data file of another format beside it
     (`lead.txt` beside `lead.dta`) describes that file."""
     if file.suffix.lower() != '.txt':
@@ -184,11 +184,11 @@ class _RFile:
                 levels = [labels[code] for code in sorted(labels)]  # R orders levels by code
                 # pyreadr used astype('category'), which sorts levels and drops unused ones
                 table[column] = table[column].cat.set_categories(levels)
-            tables[name] = _RFile._numbersAsFloat(table)
+            tables[name] = _RFile._numbers_as_float(table)
         return tables
 
     @staticmethod
-    def _numbersAsFloat(table: pd.DataFrame) -> pd.DataFrame:
+    def _numbers_as_float(table: pd.DataFrame) -> pd.DataFrame:
         """An object column of ints and NaN, pyreadr's R integer vector with NA, becomes float."""
         numbers = {}
         for column in table.columns[table.dtypes == object]:
@@ -201,7 +201,7 @@ class _RFile:
     def _rdata(path: Path) -> dict[str, pd.DataFrame | None]:
         """Through the pure-Python rdata, where a list or a model fit is no table."""
         try:
-            objects = _RFile._rdataObjects(path)
+            objects = _RFile._rdata_objects(path)
         except _RFile.RDATA_ERRORS:
             return {path.stem: None}
         tables = {}
@@ -211,11 +211,11 @@ class _RFile:
             tables[name] = None
             if isinstance(value, pd.DataFrame):
                 # R's integer row names, 1-based or a subset's, as pyreadr's 0-based range
-                tables[name] = _RFile._pyreadrTypes(value.reset_index(drop=True))
+                tables[name] = _RFile._pyreadr_types(value.reset_index(drop=True))
         return tables
 
     @staticmethod
-    def _rdataObjects(path: Path) -> dict:
+    def _rdata_objects(path: Path) -> dict:
         """An .rds holds one object, named by the file as `_pyreadr` names it."""
         with warnings.catch_warnings():
             warnings.filterwarnings('ignore', _RFile.FRAME_CLASSES, UserWarning)
@@ -224,7 +224,7 @@ class _RFile:
             return rdata.read_rda(path)
 
     @staticmethod
-    def _pyreadrTypes(table: pd.DataFrame) -> pd.DataFrame:
+    def _pyreadr_types(table: pd.DataFrame) -> pd.DataFrame:
         """The nullable dtypes of rdata as pyreadr's: an R integer column int32, a logical bool,
         either float where it holds NA, a string column pandas' default string."""
         types = {}
@@ -255,7 +255,7 @@ class _DataFolder:
     def read(file: Path) -> tuple[dict[str, pd.DataFrame | None], Reader]:
         if file.suffix.lower() == '.r':
             return _DataFolder._deparse(file), 'deparse'
-        return _DataFolder._readTable(file), 'pandas'
+        return _DataFolder._read_table(file), 'pandas'
 
     # ------------------------------------------------------------------------------------------
     # file -> deparse | read.table -> tables
@@ -269,7 +269,7 @@ class _DataFolder:
             return {file.stem: None}
 
     @staticmethod
-    def _readTable(file: Path) -> dict[str, pd.DataFrame | None]:
+    def _read_table(file: Path) -> dict[str, pd.DataFrame | None]:
         """read.table(header = TRUE, as.is = FALSE), with `sep = ';'` for a `.csv`.
         Levels sort by code point, as R sorts them in the C locale, not by ICU collation."""
         unwrapped = bare(file, cran=True)
@@ -277,24 +277,24 @@ class _DataFolder:
         if unwrapped.suffix == '.csv':
             sep = ';'
         options = {'sep': sep, 'quotechar': '"', 'na_values': ['NA'], 'keep_default_na': False}
-        table = _readCsv(file, **options)
+        table = _read_csv(file, **options)
         # data() reads BTdata.tab.gz as BTdata: the bare stem's length, in the file name's case
         stem = file.name[: len(unwrapped.stem)]
-        return {stem: table.assign(**_DataFolder._typeConvert(table))}
+        return {stem: table.assign(**_DataFolder._type_convert(table))}
 
     @staticmethod
-    def _typeConvert(table: pd.DataFrame) -> dict[str, pd.Series]:
+    def _type_convert(table: pd.DataFrame) -> dict[str, pd.Series]:
         """R's type.convert on the columns pandas read: integers int32 (float where they hold NA),
         logicals and factors as R types them."""
         converted = {}
         for column in table.columns[table.dtypes == 'int64']:
             converted[column] = table[column].astype('int32')
         for column in table.columns[table.dtypes.map(pd.api.types.is_string_dtype)]:
-            converted[column] = _DataFolder._logicalOrFactor(table[column])
+            converted[column] = _DataFolder._logical_or_factor(table[column])
         return converted
 
     @staticmethod
-    def _logicalOrFactor(values: pd.Series) -> pd.Series:
+    def _logical_or_factor(values: pd.Series) -> pd.Series:
         """A column of R's logical spellings (`T`, `FALSE`) is bool, or float where it holds NA."""
         present = set(values.dropna())
         if not present <= set(_DataFolder.R_LOGICALS):
@@ -325,19 +325,19 @@ class PandasFile:
     ) -> dict[str, pd.DataFrame | None]:
         """`layout` declares the columns of a headerless text file."""
         if bare(file).suffix in ('.xlsx', '.xls'):
-            return PandasFile._readWorkbook(file, label)
+            return PandasFile._read_workbook(file, label)
         if layout is not None:
-            return {label: PandasFile._readLayout(file, layout)}
-        return {label: PandasFile._readByExtension(file)}
+            return {label: PandasFile._read_layout(file, layout)}
+        return {label: PandasFile._read_by_extension(file)}
 
     @staticmethod
-    def _readWorkbook(file: Path, label: str) -> dict[str, pd.DataFrame | None]:
+    def _read_workbook(file: Path, label: str) -> dict[str, pd.DataFrame | None]:
         """One object per data sheet, `<label>!<sheet>`, a workbook of one data sheet the file.
         Sheets named like documentation (`Contents`) and empty ones (`Sheet2`) are none."""
         sheets = pd.read_excel(file, sheet_name=None)
         data = []
         for name, table in sheets.items():
-            if not PandasFile.isNoteSheet(name) and len(table):
+            if not PandasFile.is_note_sheet(name) and len(table):
                 data.append(name)
         objects = {}
         for name in data:
@@ -349,11 +349,11 @@ class PandasFile:
         return objects
 
     @staticmethod
-    def isNoteSheet(name: str) -> bool:
+    def is_note_sheet(name: str) -> bool:
         return any(stem in name.lower() for stem in PandasFile.NOTE_SHEETS)
 
     @staticmethod
-    def _readLayout(file: Path, layout: tuple[str, ...]) -> pd.DataFrame:
+    def _read_layout(file: Path, layout: tuple[str, ...]) -> pd.DataFrame:
         """`name:start-end` entries are fixed-width columns, plain names whitespace-separated ones.
         Character positions count from 1, as layout sheets do."""
         names, spans = [], []
@@ -364,26 +364,26 @@ class PandasFile:
                 start, _, end = span.partition('-')
                 spans.append((int(start) - 1, int(end or start)))
         if spans:
-            return _readFixedWidth(file, colspecs=spans, names=names, header=None)
-        return _readCsv(file, sep=r'\s+', names=names, header=None)
+            return _read_fixed_width(file, colspecs=spans, names=names, header=None)
+        return _read_csv(file, sep=r'\s+', names=names, header=None)
 
     @staticmethod
-    def _readByExtension(file: Path) -> pd.DataFrame | None:
+    def _read_by_extension(file: Path) -> pd.DataFrame | None:
         suffix = bare(file).suffix
         if suffix == '.json':
             return JsonFile.read(file)
         if suffix == '.dta':
-            return PandasFile._readStata(file)
+            return PandasFile._read_stata(file)
         if suffix == '.sav':
-            return PandasFile._readSpss(file)
+            return PandasFile._read_spss(file)
         if suffix == '.arrow':
             return pd.read_feather(file)
         if suffix in ('.pq', '.parquet'):
             return pd.read_parquet(file)
-        return PandasFile._readDelimited(file)
+        return PandasFile._read_delimited(file)
 
     @staticmethod
-    def _readStata(file: Path) -> pd.DataFrame:
+    def _read_stata(file: Path) -> pd.DataFrame:
         """Read by pandas, or by pyreadstat where pandas misparses the value-label section,
         with the labels applied the same way."""
         try:
@@ -394,7 +394,7 @@ class PandasFile:
             return table
 
     @staticmethod
-    def _readSpss(file: Path) -> pd.DataFrame:
+    def _read_spss(file: Path) -> pd.DataFrame:
         """Value labels that cover every value of a column make it a categorical in code order.
         Labels on a scale's extremes alone (`lowest`, `highest`) leave it numeric."""
         table, meta = pyreadstat.read_sav(str(file))
@@ -407,7 +407,7 @@ class PandasFile:
         return table.assign(**labeled)
 
     @staticmethod
-    def _readDelimited(file: Path) -> pd.DataFrame | None:
+    def _read_delimited(file: Path) -> pd.DataFrame | None:
         """The separator sniffed from the header, or whitespace where it holds none of the usual
         ones. A `#` banner above the table is skipped, and what does not parse is no table."""
         # undecodable bytes (a latin-1 degree sign) replaced, a byte-order mark dropped
@@ -422,10 +422,10 @@ class PandasFile:
         if ';' in header:  # R's write.csv2 writes decimal commas
             decimal = ','
         try:  # pandas opens a `.gz` itself
-            table = _readCsv(file, sep=sep, skiprows=len(lines), **options)
+            table = _read_csv(file, sep=sep, skiprows=len(lines), **options)
         except pd.errors.ParserError:
             return None
-        return PandasFile._tidyText(table, decimal)
+        return PandasFile._tidy_text(table, decimal)
 
     @staticmethod
     def banner(file: Path) -> tuple[list[str], str]:
@@ -444,7 +444,7 @@ class PandasFile:
         return lines, ''
 
     @staticmethod
-    def _tidyText(table: pd.DataFrame, decimal: str) -> pd.DataFrame:
+    def _tidy_text(table: pd.DataFrame, decimal: str) -> pd.DataFrame:
         """Padded names and fields (`NA       `) stripped,
         so that a column of numbers with `NA` is numeric with missing values."""
         table = table.rename(columns=lambda name: str(name).strip())
@@ -492,14 +492,14 @@ class JsonFile:
     def _observations(content: dict) -> pd.DataFrame | None:
         """The arrays of the modal length are the columns, a dict without arrays no table.
         Scalars, arrays of another length and of three or more dimensions are no columns."""
-        n = JsonFile.observationLength(content)
+        n = JsonFile.observation_length(content)
         if n is None:
             return None
         columns = {}
         for name, value in content.items():
             if not isinstance(value, list) or len(value) != n:
                 continue
-            depth = JsonFile.arrayDepth(value)
+            depth = JsonFile.array_depth(value)
             if depth > 2:
                 continue
             if depth == 2:  # a matrix, one row per observation, as numbered columns
@@ -510,7 +510,7 @@ class JsonFile:
         return pd.DataFrame(columns)
 
     @staticmethod
-    def observationLength(content: dict) -> int | None:
+    def observation_length(content: dict) -> int | None:
         """The modal length of the dict's arrays, a Stan data dict's number of observations.
         A tie goes to the longer length, since observations outnumber groups."""
         lengths = Counter(len(value) for value in content.values() if isinstance(value, list))
@@ -519,12 +519,12 @@ class JsonFile:
         return max(lengths, key=lambda length: (lengths[length], length))
 
     @staticmethod
-    def arrayDepth(value: list) -> int:
+    def array_depth(value: list) -> int:
         """Dimensions of a nested array: 1 for a vector, 2 for a matrix, and so on."""
-        return len(JsonFile.arrayShape(value))
+        return len(JsonFile.array_shape(value))
 
     @staticmethod
-    def arrayShape(value: list) -> list[int]:
+    def array_shape(value: list) -> list[int]:
         shape = []
         while isinstance(value, list):
             shape.append(len(value))

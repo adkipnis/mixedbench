@@ -6,6 +6,6 @@ from mixedbench import registry
 from mixedbench.registry.row import Row
 
 
-def installedRow(id: str) -> Row:
+def installed_row(id: str) -> Row:
     [row] = [row for row in registry.rows() if row.id == id]
     return row

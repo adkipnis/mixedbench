@@ -14,7 +14,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from mixedbench.references import CAP, LEVELS
-from mixedbench.registry.row import readCsv, writeCsv
+from mixedbench.registry.row import read_csv, write_csv
 
 SCRIPTS = Path(__file__).resolve().parents[1]  # the suite's scripts
 sys.path.insert(0, str(SCRIPTS))
@@ -24,14 +24,14 @@ from drive import Driver
 CANDIDATES = {'zeta/a/1': 'hash-z', 'alpha/b/1': 'hash-a', 'mid/c/1': 'hash-m'}
 
 
-def candidateList(dir: Path) -> Path:
+def candidate_list(dir: Path) -> Path:
     file = dir / 'candidates.csv'
     table = pd.DataFrame(CANDIDATES.items(), columns=['id', 'contract_hash'])
-    writeCsv(table, file)
+    write_csv(table, file)
     return file
 
 
-def writeRecord(
+def write_record(
     dir: Path, name: str, id: str, outcome: str = 'passed', level: int = 0, hash: str = ''
 ) -> None:
     """A `run.json` with the outcome row and a trimmed rest of the record;
@@ -55,7 +55,7 @@ def writeRecord(
     (dir / name / 'run.json').write_text(json.dumps(record))
 
 
-def sbatchOptions() -> dict[str, str]:
+def sbatch_options() -> dict[str, str]:
     """The `#SBATCH --name=value` lines of drive.sbatch."""
     script = SCRIPTS / 'drive.sbatch'
     options = {}
@@ -74,13 +74,13 @@ def test_collect_writes_one_row_per_candidate_in_candidate_order(tmp_path):
     whatever order the records lie in on disk.
     A failed run is a row too, and a record of an id off the list is none."""
     references = tmp_path / 'references'
-    writeRecord(references, '0a', 'mid/c/1', outcome='cap', level=2)
-    writeRecord(references, '0b', 'alpha/b/1', outcome='passed', level=1)
-    writeRecord(references, '0c', 'zeta/a/1', outcome='passed')
-    writeRecord(references, '0d', 'gone/d/1', hash='hash-g')
-    driver = Driver(candidateList(tmp_path), references)
+    write_record(references, '0a', 'mid/c/1', outcome='cap', level=2)
+    write_record(references, '0b', 'alpha/b/1', outcome='passed', level=1)
+    write_record(references, '0c', 'zeta/a/1', outcome='passed')
+    write_record(references, '0d', 'gone/d/1', hash='hash-g')
+    driver = Driver(candidate_list(tmp_path), references)
     driver.collect(tmp_path / 'references.csv')
-    written = readCsv(tmp_path / 'references.csv')
+    written = read_csv(tmp_path / 'references.csv')
     assert list(written.columns) == [
         'id',
         'contract_hash',
@@ -104,9 +104,9 @@ def test_collect_refuses_while_a_candidate_has_no_record_of_its_listed_hash(tmp_
     candidate has its record.
     A run made before the problem's hash moved is no record of the listed problem."""
     references = tmp_path / 'references'
-    writeRecord(references, '0a', 'zeta/a/1')
-    writeRecord(references, '0b', 'alpha/b/1', hash='hash-old')  # mid/c/1 never ran
-    driver = Driver(candidateList(tmp_path), references)
+    write_record(references, '0a', 'zeta/a/1')
+    write_record(references, '0b', 'alpha/b/1', hash='hash-old')  # mid/c/1 never ran
+    driver = Driver(candidate_list(tmp_path), references)
     with pytest.raises(ValueError, match='2 of 3 candidates .* alpha/b/1, mid/c/1$'):
         driver.collect(tmp_path / 'references.csv')
     assert not (tmp_path / 'references.csv').exists()
@@ -119,13 +119,13 @@ def test_freeze_writes_the_candidates_whose_record_passed_in_list_order(tmp_path
     """`problems.csv` lists the suite's members, the candidates whose reference passed
     (ADR 0002), with the list's columns."""
     references = tmp_path / 'references'
-    writeRecord(references, '0a', 'mid/c/1', outcome='passed')
-    writeRecord(references, '0b', 'alpha/b/1', outcome='bar', level=3)
-    writeRecord(references, '0c', 'zeta/a/1', outcome='passed')
-    driver = Driver(candidateList(tmp_path), references)
+    write_record(references, '0a', 'mid/c/1', outcome='passed')
+    write_record(references, '0b', 'alpha/b/1', outcome='bar', level=3)
+    write_record(references, '0c', 'zeta/a/1', outcome='passed')
+    driver = Driver(candidate_list(tmp_path), references)
     driver.collect(tmp_path / 'references.csv')
     driver.freeze(tmp_path / 'references.csv', tmp_path / 'problems.csv')
-    written = readCsv(tmp_path / 'problems.csv')
+    written = read_csv(tmp_path / 'problems.csv')
     assert list(written.columns) == ['id', 'contract_hash']
     assert list(written['id']) == ['zeta/a/1', 'mid/c/1']
 
@@ -135,11 +135,11 @@ def test_freeze_refuses_references_collected_for_another_list(tmp_path):
     wids_diabetes_mellitus did (#160), so nothing is written until it is collected again."""
     references = tmp_path / 'references'
     for name, id in zip(['0a', '0b', '0c'], CANDIDATES):
-        writeRecord(references, name, id)
-    driver = Driver(candidateList(tmp_path), references)
+        write_record(references, name, id)
+    driver = Driver(candidate_list(tmp_path), references)
     driver.collect(tmp_path / 'references.csv')
     readmitted = tmp_path / 'readmitted.csv'
-    writeCsv(readCsv(tmp_path / 'candidates.csv').iloc[1:], readmitted)
+    write_csv(read_csv(tmp_path / 'candidates.csv').iloc[1:], readmitted)
     with pytest.raises(ValueError, match='collect'):
         Driver(readmitted, references).freeze(tmp_path / 'references.csv', tmp_path / 'p.csv')
     assert not (tmp_path / 'p.csv').exists()
@@ -150,16 +150,16 @@ def test_freeze_refuses_references_collected_for_another_list(tmp_path):
 # =====================================================================================
 def test_an_index_names_the_candidate_at_that_position_and_an_id_names_itself(tmp_path):
     """A scheduler array task knows only its 0-based index; a rerun by hand names the id."""
-    driver = Driver(candidateList(tmp_path), tmp_path / 'references')
-    assert driver._resolveId('1') == 'alpha/b/1'
-    assert driver._resolveId('0') == 'zeta/a/1'
-    assert driver._resolveId('mid/c/1') == 'mid/c/1'
+    driver = Driver(candidate_list(tmp_path), tmp_path / 'references')
+    assert driver._resolve_id('1') == 'alpha/b/1'
+    assert driver._resolve_id('0') == 'zeta/a/1'
+    assert driver._resolve_id('mid/c/1') == 'mid/c/1'
 
 
 def test_the_job_asks_for_a_core_per_chain_and_the_cap_plus_a_quarter_hour():
     """Slurm reads its options literally, so drive.sbatch restates the ladder's cores and the cap.
     The quarter hour covers the pin check, the draws kept and the record."""
-    options = sbatchOptions()
+    options = sbatch_options()
     hours, minutes, seconds = options['time'].split(':')
     limit = int(hours) * 3600 + int(minutes) * 60 + int(seconds)
     cores = max(level['cores'] for level in LEVELS.values())

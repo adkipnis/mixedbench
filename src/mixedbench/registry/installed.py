@@ -11,7 +11,7 @@ the installed files                                   path
 -> fits.csv as lme4's status per fitted row           fits
 -> fits_preparation.csv as the rows each fit read     Preparations
 -> a row's typed table                                Tables.load
--> the rows its fit read                              Tables.loadFitted
+-> the rows its fit read                              Tables.load_fitted
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from typing import Literal
 import pandas as pd
 import yaml
 from mixedbench.datasets import Loader, Manifest, ManifestRow, Source
-from mixedbench.registry.row import Row, readCsv
+from mixedbench.registry.row import Row, read_csv
 
 RegistryFile = Literal[
     'sources.yaml',
@@ -82,7 +82,7 @@ def source(label: str, entry: dict) -> Source:
 def manifest() -> Manifest:
     """The file every registry object loads from."""
     pinned = sources()
-    rows = readCsv(path('manifest.csv'))
+    rows = read_csv(path('manifest.csv'))
     entries = {}
     for row in rows.itertuples(index=False):
         entries[pinned[row.source], row.object] = ManifestRow(row.file, row.sha256)
@@ -90,19 +90,19 @@ def manifest() -> Manifest:
 
 
 def rows(file: Path | None = None) -> list[Row]:
-    cells = readCsv(file or path('registry.csv'))
+    cells = read_csv(file or path('registry.csv'))
     return [Row.parse(record) for record in cells.to_dict('records')]
 
 
 def fits() -> dict[str, str]:
     """lme4's status per fitted row id. fits.csv repeats a row's status on each of its factors."""
     statuses = {}
-    for fit in readCsv(path('fits.csv')).to_dict('records'):
-        statuses[_joinId(fit)] = fit['status']
+    for fit in read_csv(path('fits.csv')).to_dict('records'):
+        statuses[_join_id(fit)] = fit['status']
     return statuses
 
 
-def _joinId(cells: dict[str, str]) -> str:
+def _join_id(cells: dict[str, str]) -> str:
     """A row's id from its key cells, as `Row.id` writes it."""
     return f'{cells["source"]}/{cells["object"]}/{cells["model_index"]}'
 
@@ -118,8 +118,8 @@ class Preparations:
 
     def __init__(self, file: Path | None = None) -> None:
         self.listed = {}
-        for preparation in readCsv(file or path('fits_preparation.csv')).to_dict('records'):
-            self.listed[_joinId(preparation)] = preparation
+        for preparation in read_csv(file or path('fits_preparation.csv')).to_dict('records'):
+            self.listed[_join_id(preparation)] = preparation
 
     def prepare(self, row: Row, table: pd.DataFrame) -> pd.DataFrame:
         """The rows the source fitted: its subset, each row repeated by its frequency weight.
@@ -151,6 +151,6 @@ class Tables:
             self.sources[row.source], row.object, row.types, row.stack, row.missing
         )
 
-    def loadFitted(self, row: Row) -> pd.DataFrame:
+    def load_fitted(self, row: Row) -> pd.DataFrame:
         """The rows the row's fit in fits.csv read. A problem builds from `load`'s whole table."""
         return self.preparations.prepare(row, self.load(row))

@@ -9,11 +9,11 @@ brms, cmdstanr and posterior are pinned by `renv.lock`, CmdStan at `CMDSTAN`.
 pipeline:
 ---------
 a Problem and a directory
--> the R stack, checked against the pins                        _Runner._checkStack
--> each level fitted by run.R                                   _climbLadder, _attemptLevel, _fit
+-> the R stack, checked against the pins                        _Runner._check_stack
+-> each level fitted by run.R                                   _climb_ladder, _attempt_level, _fit
 -> its outcome, judged by the bar                               _passes
 -> the draws as parquet, Stan's program and data                _keep
--> the record, with null for a diagnostic R could not compute   _Runner.run, _nullifyNonFinite
+-> the record, with null for a diagnostic R could not compute   _Runner.run, _nullify_non_finite
 -> the outcome                                                  run
 """
 
@@ -30,7 +30,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal, TextIO
 
-from mixedbench.contract import Problem, contractHash, digestId
+from mixedbench.contract import Problem, contract_hash, digest_id
 from mixedbench.references.handoff import Handoff
 
 CMDSTAN = '2.40.0'
@@ -132,22 +132,22 @@ class _Runner:
     def __init__(self, problem: Problem, dir: Path) -> None:
         self.problem = problem
         self.handoff = Handoff(problem)
-        self.dir = dir / digestId(problem.id)
+        self.dir = dir / digest_id(problem.id)
 
     def run(self) -> Outcome:
-        versions = self._checkStack()
+        versions = self._check_stack()
         if self.dir.exists():  # no file of an earlier run stays beside this run's record
             shutil.rmtree(self.dir)
         self.dir.mkdir(parents=True)
         with tempfile.TemporaryDirectory() as tmp, open(self.dir / 'R.log', 'w') as log:
             work = Path(tmp)
-            attempts = self._climbLadder(work, log)
+            attempts = self._climb_ladder(work, log)
             last = attempts[-1]
             if last['outcome'] == 'passed':
                 self._keep(work)
         outcome = Outcome(
             id=self.problem.id,
-            contract_hash=contractHash(self.problem),
+            contract_hash=contract_hash(self.problem),
             level=last['level'],
             outcome=last['outcome'],
             rhat=last.get('rhat'),
@@ -163,7 +163,7 @@ class _Runner:
             'levels': attempts,
             'versions': versions,
         }
-        strict = _nullifyNonFinite(record)
+        strict = _nullify_non_finite(record)
         (self.dir / 'run.json').write_text(json.dumps(strict, indent=2))
         return outcome
 
@@ -172,7 +172,7 @@ class _Runner:
     # ---------------------------------------------------------------------------------
 
     @staticmethod
-    def _checkStack() -> dict[str, str]:
+    def _check_stack() -> dict[str, str]:
         """Returns the installed versions of brms, cmdstanr, posterior and CmdStan,
         and raises where one differs from its pin."""
         lock = json.loads((_HERE / 'renv.lock').read_text())['Packages']
@@ -195,20 +195,20 @@ class _Runner:
             raise RuntimeError(f'the R stack {installed} differs from the pins {pins}')
         return installed
 
-    def _climbLadder(self, work: Path, log: TextIO) -> list[dict]:
+    def _climb_ladder(self, work: Path, log: TextIO) -> list[dict]:
         """Each level's attempt, up to the first that does not end at the bar."""
         attempts = []
         start = time.monotonic()
         for level in LEVELS:
             spent = time.monotonic() - start
             timeout = CAP - spent
-            attempt = self._attemptLevel(work, level, log, timeout)
+            attempt = self._attempt_level(work, level, log, timeout)
             attempts.append(attempt)
             if attempt['outcome'] != 'bar':
                 break
         return attempts
 
-    def _attemptLevel(self, work: Path, level: int, log: TextIO, timeout: float) -> dict:
+    def _attempt_level(self, work: Path, level: int, log: TextIO, timeout: float) -> dict:
         """The level's settings, seconds and outcome, and its diagnostics where R ran to the end."""
         start = time.monotonic()
         ended = self._fit(work, level, log, timeout)
@@ -269,13 +269,13 @@ class _Runner:
 # the record is published, and strict JSON readers reject a bare NaN
 
 
-def _nullifyNonFinite(value: object) -> object:
+def _nullify_non_finite(value: object) -> object:
     """Returns `value` with each NaN or infinity as `None`, which JSON writes as null,
     as JavaScript's `JSON.stringify` does."""
     if isinstance(value, float) and not math.isfinite(value):
         return None
     if isinstance(value, dict):
-        return {key: _nullifyNonFinite(item) for key, item in value.items()}
+        return {key: _nullify_non_finite(item) for key, item in value.items()}
     if isinstance(value, list):
-        return [_nullifyNonFinite(item) for item in value]
+        return [_nullify_non_finite(item) for item in value]
     return value

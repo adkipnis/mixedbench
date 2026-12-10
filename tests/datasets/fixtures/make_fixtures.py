@@ -87,10 +87,10 @@ def excel() -> bytes:
     with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
         trials.to_excel(writer, index=False)
         writer.book.properties.created = EPOCH
-    return datedWorkbook(buffer)
+    return dated_workbook(buffer)
 
 
-def datedWorkbook(buffer: io.BytesIO) -> bytes:
+def dated_workbook(buffer: io.BytesIO) -> bytes:
     # an .xlsx is a zip; openpyxl dates its members and the `modified` property at save time
     with zipfile.ZipFile(buffer) as workbook:
         members = {info.filename: workbook.read(info) for info in workbook.infolist()}
@@ -100,7 +100,7 @@ def datedWorkbook(buffer: io.BytesIO) -> bytes:
     )
     members['docProps/core.xml'] = modified.sub(stamp.encode(), members['docProps/core.xml'])
     dated = io.BytesIO()
-    writeZip(dated, members)
+    write_zip(dated, members)
     return dated.getvalue()
 
 
@@ -116,7 +116,7 @@ def workbook() -> bytes:
         schools.to_excel(writer, sheet_name='03A', index=False)
         pupils.to_excel(writer, sheet_name='03B', index=False)
         writer.book.properties.created = EPOCH
-    return datedWorkbook(buffer)
+    return dated_workbook(buffer)
 
 
 def spss() -> bytes:
@@ -179,18 +179,18 @@ def gzipped(data: bytes) -> bytes:
 
 def zipped(files: dict[str, bytes]) -> bytes:
     buffer = io.BytesIO()
-    writeZip(buffer, files)
+    write_zip(buffer, files)
     return buffer.getvalue()
 
 
-def writeZip(out: Path | io.BytesIO, files: dict[str, bytes]) -> None:
+def write_zip(out: Path | io.BytesIO, files: dict[str, bytes]) -> None:
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as archive:
         for name, data in files.items():
             info = zipfile.ZipInfo(name, date_time=EPOCH.timetuple()[:6])
             archive.writestr(info, data)
 
 
-def writeTarball(out: Path, files: dict[str, bytes]) -> None:
+def write_tarball(out: Path, files: dict[str, bytes]) -> None:
     gz = gzip.GzipFile(out, 'wb', mtime=EPOCH.timestamp())  # the gzip header dates the file too
     with gz, tarfile.open(fileobj=gz, mode='w') as archive:
         for name, data in files.items():
@@ -206,13 +206,13 @@ if __name__ == '__main__':
         'deposit/codebook.txt': CODEBOOK.encode(),
         'deposit/data/schools.csv': SCHOOLS.encode(),
     }
-    writeZip(FIXTURES / 'deposit.zip', deposit)
+    write_zip(FIXTURES / 'deposit.zip', deposit)
     wide = {
         'wide/bdi.csv': BDI.encode(),
         'wide/dyads.csv': DYADS.encode(),
         'wide/coded.csv': CODED.encode(),
     }
-    writeZip(FIXTURES / 'wide.zip', wide)
+    write_zip(FIXTURES / 'wide.zip', wide)
     example = {
         'example-c0ffee1/README.md': README.encode(),
         'example-c0ffee1/.gitattributes': b'* text=auto\n',  # no documentation
@@ -239,8 +239,8 @@ if __name__ == '__main__':
         'example-c0ffee1/stan/data/radon.init.json': INIT.encode(),
         'example-c0ffee1/stan/info/radon.info.json': STAN_INFO.encode(),
     }
-    writeTarball(FIXTURES / 'example-c0ffee1.tar.gz', example)
+    write_tarball(FIXTURES / 'example-c0ffee1.tar.gz', example)
     (FIXTURES / 'schools').write_bytes(SCHOOLS.encode())
     (FIXTURES / 'dataset_42.pq').write_bytes(parquet())
     (FIXTURES / 'apnea.tsv.gz').write_bytes(gzipped(APNEA.encode()))
-    writeTarball(FIXTURES / 'datasets.tar.gz', {'kb07.arrow': arrow()})
+    write_tarball(FIXTURES / 'datasets.tar.gz', {'kb07.arrow': arrow()})

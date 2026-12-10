@@ -12,9 +12,9 @@ import pytest
 import yaml
 from mixedbench import registry
 from mixedbench.registry.installed import Preparations
-from mixedbench.registry.row import COLUMNS, readCsv
+from mixedbench.registry.row import COLUMNS, read_csv
 
-from .conftest import installedRow
+from .conftest import installed_row
 
 FILES = typing.get_args(registry.RegistryFile)
 # the top-level keys metabeta's contract test asserts (packages/glmm/tests/surveys/)
@@ -30,8 +30,8 @@ QUANTILES_KEYS = {
 }
 
 
-def registryRows() -> pd.DataFrame:
-    return readCsv(registry.path('registry.csv'))
+def registry_rows() -> pd.DataFrame:
+    return read_csv(registry.path('registry.csv'))
 
 
 def test_the_directory_holds_exactly_the_registry_files() -> None:
@@ -66,14 +66,14 @@ def test_quantiles_parse_with_the_keys_metabeta_asserts() -> None:
 def test_the_installed_registry_has_the_columns_of_row_in_their_order() -> None:
     """`Row` owns the column order; the file the survey's merge wrote must agree with it, or
     `registry.rows()` could not type a single row."""
-    rows = registryRows()
+    rows = registry_rows()
     assert tuple(rows.columns) == COLUMNS
 
 
 def test_the_manifest_names_the_file_of_every_registry_object() -> None:
     """A user's loader fetches an object only through its manifest row (#4), so a registry
     object without one, or under a source label sources.yaml lacks, could never load."""
-    rows = registryRows()
+    rows = registry_rows()
     sources = registry.sources()
     manifest = registry.manifest()
     keys = {(sources[label], name) for label, name in zip(rows['source'], rows['object'])}
@@ -83,7 +83,7 @@ def test_the_manifest_names_the_file_of_every_registry_object() -> None:
 def test_every_dryad_source_of_the_registry_has_a_mirror() -> None:
     """Dryad refuses scripted downloads, so a registry object from Dryad loads only from the
     package's mirror of its CC0 file (ADR 0003)."""
-    rows = registryRows()
+    rows = registry_rows()
     sources = registry.sources()
     dryad = {label for label in rows['source'] if 'datadryad.org' in sources[label].name}
     unmirrored = {label for label in dryad if sources[label].mirror is None}
@@ -101,7 +101,7 @@ def test_every_line_of_a_fitted_row_carries_the_status_fits_gives_it() -> None:
     """fits.csv has a line per factor of a row and `fits` keys them by the row's id, which holds
     only while each line of one fit carries the fit's status."""
     statuses = registry.fits()
-    for line in readCsv(registry.path('fits.csv')).to_dict('records'):
+    for line in read_csv(registry.path('fits.csv')).to_dict('records'):
         id = f'{line["source"]}/{line["object"]}/{line["model_index"]}'
         assert statuses[id] == line['status'], id
 
@@ -142,7 +142,7 @@ def test_a_preparation_gives_the_rows_the_source_fitted(
     """police.dta's documented glmer fits subset(police, crime == 1). twin_hay weights each twin
     pair's response pattern, its weight on both members: repeated alone, the rows of a pattern's
     pairs would fall into one group of 2 × weight twins."""
-    row = installedRow(id)
+    row = installed_row(id)
 
     prepared = Preparations().prepare(row, pd.DataFrame(table))
 
@@ -154,11 +154,11 @@ def test_tables_load_the_rows_each_fit_read(tmp_path: Path) -> None:
     """A user reproduces a row of fits.csv from the rows its fit read: police.dta's fit takes the
     225 rows of one crime (its `n_obs`), and sleepstudy's fit its whole table."""
     tables = registry.Tables(tmp_path)
-    police = installedRow('rabe_hesketh/police.dta/1')
-    sleepstudy = installedRow('lme4/sleepstudy/1')
+    police = installed_row('rabe_hesketh/police.dta/1')
+    sleepstudy = installed_row('lme4/sleepstudy/1')
 
-    assert len(tables.loadFitted(police)) == 225
-    pd.testing.assert_frame_equal(tables.loadFitted(sleepstudy), tables.load(sleepstudy))
+    assert len(tables.load_fitted(police)) == 225
+    pd.testing.assert_frame_equal(tables.load_fitted(sleepstudy), tables.load(sleepstudy))
 
 
 @pytest.mark.network
@@ -167,7 +167,7 @@ def test_a_rows_missing_codes_load_as_missing(tmp_path: Path) -> None:
     its row declares the code on the long form's two measures, so the table a user loads holds
     no -10 and the contract drops those rows as missing."""
     tables = registry.Tables(tmp_path)
-    reading1 = installedRow('R2MLwiN/reading1/1')
+    reading1 = installed_row('R2MLwiN/reading1/1')
 
     table = tables.load(reading1)
 
@@ -177,6 +177,6 @@ def test_a_rows_missing_codes_load_as_missing(tmp_path: Path) -> None:
 
 def test_every_preparation_names_a_registry_row() -> None:
     """A preparation of a row the registry lacks, mistyped or of a row since removed, would go
-    unused by `loadFitted`; the fits pass refuses it only when it runs."""
+    unused by `load_fitted`; the fits pass refuses it only when it runs."""
     ids = {row.id for row in registry.rows()}
     assert set(Preparations().listed) <= ids

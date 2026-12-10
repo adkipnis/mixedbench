@@ -23,7 +23,7 @@ ROW = Row(
 )  # fmt: skip
 
 
-def fixtureProblem(row: Row = ROW) -> Problem:
+def fixture_problem(row: Row = ROW) -> Problem:
     rng = np.random.default_rng(1)
     block = np.repeat([f'b{j:02d}' for j in range(GROUPS)], len(X))
     x = np.tile(X, GROUPS)
@@ -34,18 +34,18 @@ def fixtureProblem(row: Row = ROW) -> Problem:
     return Problem.build(row, table)
 
 
-def squaredCovariate() -> Problem:
+def squared_covariate() -> Problem:
     """The fixture problem with the square of `x`, the interaction `x:x` (#190)."""
     row = replace(
         ROW, object='squared', interactions=('x:x',), formula='y ~ x + I(x^2) + sex + (1 | block)'
     )
-    return fixtureProblem(row)
+    return fixture_problem(row)
 
 
 C = [1, 0, 0, 1, 1, 0, 1, 0, 1, 0]  # u = 0, v = 1
 
 
-def droppedPart() -> Problem:
+def dropped_part() -> Problem:
     """The fixture problem with `w = x + sex` and a binary `c`, interacted as `w:c`.
     The contract drops `w` but keeps `w:c`, whose product needs it (#155):
     `x`, `sex`, `w` and `c` are aliased `x1` to `x4`."""
@@ -72,11 +72,11 @@ def droppedPart() -> Problem:
 # the shapes of #63's fixtures
 # ==============================================================================================
 # a problem per model shape, which the real-R tests fit.
-# `fixtures/` holds brms's draws of each but `binomialTrials` and the uncorrelated `gaussianSlopes`.
+# `fixtures/` holds brms's draws of each but `binomial_trials` and the uncorrelated `gaussian_slopes`.
 # a problem keeps its fixture's columns, factors and group counts, so brms's labels name its aliases
 
 
-def gaussianSlopes(correlated: bool) -> Problem:
+def gaussian_slopes(correlated: bool) -> Problem:
     """Three slopes on `school`, all correlated with its intercept or none, 12 groups of 15 rows:
     `dose`, `sex` and `age` are aliased `x1`, `x2` and `x3`, `school` is `g1`."""
     rng = np.random.default_rng(1)
@@ -106,7 +106,7 @@ def gaussianSlopes(correlated: bool) -> Problem:
     return Problem.build(row, table)
 
 
-def binomialTrials() -> Problem:
+def binomial_trials() -> Problem:
     """`deaths` of `animals` with a correlated slope on `dose` per `farm`, 8 groups of 12 rows."""
     rng = np.random.default_rng(3)
     farm = np.repeat(np.arange(8), 12)
@@ -126,7 +126,7 @@ def binomialTrials() -> Problem:
     return Problem.build(row, table)
 
 
-def ordinalProblem() -> Problem:
+def ordinal_problem() -> Problem:
     """A `rating` of 4 categories per `judge`, 10 groups of 20 rows: thresholds `Intercept[1]`
     to `Intercept[3]`."""
     rng = np.random.default_rng(2)
@@ -142,7 +142,7 @@ def ordinalProblem() -> Problem:
     return Problem.build(row, table)
 
 
-def nestedProblem(blocks: int = 6) -> Problem:
+def nested_problem(blocks: int = 6) -> Problem:
     """A poisson count with the factors `block` and the composite `block:plot` of 3 plots per
     block (6 and 18 groups by default), aliased `g1` and `g2`."""
     rng = np.random.default_rng(4)
@@ -162,7 +162,7 @@ def nestedProblem(blocks: int = 6) -> Problem:
     return Problem.build(row, table)
 
 
-def manyGroups(groups: int = 1001) -> Problem:
+def many_groups(groups: int = 1001) -> Problem:
     """A binary response per `subject`, 3 rows each: above 1,000 groups by default."""
     rng = np.random.default_rng(6)
     subject = np.repeat(np.arange(groups), 3)
