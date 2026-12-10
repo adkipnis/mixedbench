@@ -1,5 +1,5 @@
 ---
-status: accepted, amended 2026-10-09, 2026-10-10, 2026-10-18, 2026-10-19, 2026-10-20, 2026-10-30 and 2026-11-06
+status: accepted, amended 2026-10-09, 2026-10-10, 2026-10-18, 2026-10-19, 2026-10-20, 2026-10-30, 2026-11-06 and 2026-12-09
 date: 2026-10-08
 ---
 
@@ -168,3 +168,9 @@ correction a benchmark change.
   run passed. The wheel and `suite.load` switch to it in release 1.1.0 (#203), and a patch
   before it ships the registry and the references without the switch.
 - Why: a suite is named after the release that freezes it, and a patch names no suite.
+
+## Amendment 2026-12-09: Python 3.12 for BayesVet
+
+- Decision: `requires-python = ">=3.12"` from release 1.0.18, and CI tests 3.12 and 3.14.
+- Why: mixedbench depends on BayesVet for the posterior track's metrics, and BayesVet's
+  arviz-stats needs 3.12.
