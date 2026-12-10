@@ -15,11 +15,11 @@ We test against two sets of flat tables: (1) all, and (2) only tables with a doc
 pipeline:
 ---------
 the measured files of registry/
--> per registry object, its first model's columns and response   summarizeRegistry
--> per flat table, its columns but the id columns and response   summarizeFlat
--> per table: sizes, type shares, each statistic's median        summarizeTables
--> per table: its response's type and statistics                 _joinResponse
--> per flat side and statistic: the U test, rank-biserial r      compareSamples
+-> per registry object, its first model's columns and response   summarize_registry
+-> per flat table, its columns but the id columns and response   summarize_flat
+-> per table: sizes, type shares, each statistic's median        summarize_tables
+-> per table: its response's type and statistics                 _join_response
+-> per flat side and statistic: the U test, rank-biserial r      compare_samples
 -> registry_tables.csv, flat_tables.csv and tests.csv
 
 Run from the repo root:
@@ -36,7 +36,7 @@ from typing import get_args
 
 import numpy as np
 import pandas as pd
-from mixedbench.registry.row import ResponseType, readCsv
+from mixedbench.registry.row import ResponseType, read_csv
 
 HERE = Path(__file__).parent
 KEY = ['source', 'object']
@@ -60,36 +60,36 @@ RESPONSE_STATISTICS = tuple(f'response_{statistic}' for statistic in MEASURED)
 # =====================================================================================
 
 
-def summarizeRegistry(dir: Path) -> pd.DataFrame:
+def summarize_registry(dir: Path) -> pd.DataFrame:
     """One row per registry object, from its first model."""
-    dimensions = _readNumbers(dir / 'dimensions.csv', ('n_obs', 'condition_all'))
+    dimensions = _read_numbers(dir / 'dimensions.csv', ('n_obs', 'condition_all'))
     first = dimensions[dimensions['model_index'] == '1']
     tables = first.drop_duplicates(KEY)  # n_obs of the first factor, as quantiles.yaml counts it
-    columns = _readNumbers(dir / 'columns.csv', MEASURED)
+    columns = _read_numbers(dir / 'columns.csv', MEASURED)
     columns = columns[columns['model_index'] == '1']
-    responses = _readNumbers(dir / 'responses.csv', MEASURED)
+    responses = _read_numbers(dir / 'responses.csv', MEASURED)
     responses = responses[responses['model_index'] == '1']
-    return _joinResponse(summarizeTables(tables, columns), responses)
+    return _join_response(summarize_tables(tables, columns), responses)
 
 
-def _readNumbers(path: Path, columns: tuple[str, ...]) -> pd.DataFrame:
-    table = readCsv(path)
+def _read_numbers(path: Path, columns: tuple[str, ...]) -> pd.DataFrame:
+    table = read_csv(path)
     converted = {c: pd.to_numeric(table[c].replace('', np.nan)) for c in columns}
     return table.assign(**converted)
 
 
-def summarizeFlat(dir: Path) -> pd.DataFrame:
+def summarize_flat(dir: Path) -> pd.DataFrame:
     """One row per flat table with its response, from every column but the id columns."""
-    tables = _readNumbers(dir / 'flat.csv', ('n_obs', 'condition_all'))
-    columns = _readNumbers(dir / 'flat_columns.csv', MEASURED)
+    tables = _read_numbers(dir / 'flat.csv', ('n_obs', 'condition_all'))
+    columns = _read_numbers(dir / 'flat_columns.csv', MEASURED)
     columns = columns[columns['id_column'] == 'no']
-    responses = _readNumbers(dir / 'flat_response_statistics.csv', MEASURED)
-    summary = _joinResponse(summarizeTables(tables, columns), responses)
+    responses = _read_numbers(dir / 'flat_response_statistics.csv', MEASURED)
+    summary = _join_response(summarize_tables(tables, columns), responses)
     summary.insert(3, 'response', tables['response'])
     return summary
 
 
-def summarizeTables(tables: pd.DataFrame, columns: pd.DataFrame) -> pd.DataFrame:
+def summarize_tables(tables: pd.DataFrame, columns: pd.DataFrame) -> pd.DataFrame:
     """Each table's sizes, type shares and statistic medians.
     A table without columns gets zero counts and blank shares and medians."""
     summary = tables.set_index(KEY)[['tier', 'n_obs']]
@@ -108,7 +108,7 @@ def summarizeTables(tables: pd.DataFrame, columns: pd.DataFrame) -> pd.DataFrame
     return summary.astype({'n_columns': int, 'd_all': int}).reset_index()
 
 
-def _joinResponse(summary: pd.DataFrame, responses: pd.DataFrame) -> pd.DataFrame:
+def _join_response(summary: pd.DataFrame, responses: pd.DataFrame) -> pd.DataFrame:
     """Each table's response type and statistics, blank where it names no response."""
     responses = responses.set_index(KEY)
     statistics = responses[[*MEASURED]].set_axis(RESPONSE_STATISTICS, axis='columns')
@@ -120,33 +120,33 @@ def _joinResponse(summary: pd.DataFrame, responses: pd.DataFrame) -> pd.DataFram
 # =====================================================================================
 
 
-def compareSamples(registry: pd.DataFrame, flat: pd.DataFrame) -> pd.DataFrame:
+def compare_samples(registry: pd.DataFrame, flat: pd.DataFrame) -> pd.DataFrame:
     """Tests every statistic against both flat sets, and the response's type and statistics
     against the flat tables that name one, leaving out blanks but keeping inf."""
     named = flat[flat['response'] != 'none']
     records = []
     for statistic in STATISTICS:
-        records.append(_compareStatistic('all', statistic, registry[statistic], flat[statistic]))
+        records.append(_compare_statistic('all', statistic, registry[statistic], flat[statistic]))
     for statistic in (*STATISTICS, *RESPONSE_STATISTICS):
         records.append(
-            _compareStatistic('response', statistic, registry[statistic], named[statistic])
+            _compare_statistic('response', statistic, registry[statistic], named[statistic])
         )
     for response_type in get_args(ResponseType):
         x = (registry['response_type'] == response_type).astype(float)
         y = (named['response_type'] == response_type).astype(float)
-        records.append(_compareStatistic('response', f'response_{response_type}_share', x, y))
+        records.append(_compare_statistic('response', f'response_{response_type}_share', x, y))
     return pd.DataFrame(records)
 
 
-def _compareStatistic(side: str, statistic: str, x: pd.Series, y: pd.Series) -> dict:
+def _compare_statistic(side: str, statistic: str, x: pd.Series, y: pd.Series) -> dict:
     x = x.dropna()
     y = y.dropna()
     sizes = {'n_registry': len(x), 'n_flat': len(y)}
     medians = {'median_registry': x.median(), 'median_flat': y.median()}
-    return {'flat': side, 'statistic': statistic} | sizes | medians | _testMannWhitney(x, y)
+    return {'flat': side, 'statistic': statistic} | sizes | medians | _test_mann_whitney(x, y)
 
 
-def _testMannWhitney(x: pd.Series, y: pd.Series) -> dict:
+def _test_mann_whitney(x: pd.Series, y: pd.Series) -> dict:
     """The Mann-Whitney U test as scipy's `mannwhitneyu(method='asymptotic')` computes it, and the
     rank-biserial r = 2U / (n_x n_y) − 1, the probability that x lies above y minus the reverse
     (Kerby 2014, https://doi.org/10.2466/11.IT.3.1)."""
@@ -173,9 +173,9 @@ if __name__ == '__main__':
     parser.add_argument('--out', type=Path, default=HERE, help='the directory of the three tables')
     args = parser.parse_args()
     # fmt: on
-    registry = summarizeRegistry(args.registry)
-    flat = summarizeFlat(args.registry)
-    tests = compareSamples(registry, flat)
+    registry = summarize_registry(args.registry)
+    flat = summarize_flat(args.registry)
+    tests = compare_samples(registry, flat)
     registry.round(4).to_csv(args.out / 'registry_tables.csv', index=False)
     flat.round(4).to_csv(args.out / 'flat_tables.csv', index=False)
     rounded = {'median_registry': 4, 'median_flat': 4, 'rank_biserial': 4}

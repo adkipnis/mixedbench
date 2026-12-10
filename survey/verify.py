@@ -36,15 +36,15 @@ from urllib.parse import quote
 import numpy as np
 import pandas as pd
 from schema import EXCLUSION_REASONS, REGISTRY
-from sources import readFrame
+from sources import read_frame
 
 from mixedbench.registry.row import (
     COLUMN_LIST_COLUMNS,
     TERM_COLUMNS,
     Row,
     parts,
-    readCsv,
-    splitList,
+    read_csv,
+    split_list,
 )
 
 # =====================================================================================
@@ -215,7 +215,7 @@ Take the evidence from the source, not from the reading or its notes alone.
 # =====================================================================================
 # the stratified draw, shared with the flat pass's hand sample
 # =====================================================================================
-def drawSample(
+def draw_sample(
     population: pd.DataFrame, strata: tuple[str, ...], size: int, seed: int
 ) -> pd.DataFrame:
     """`size` rows of `population` in batches of `BATCH_SIZE`, in proportion to the size of each
@@ -256,12 +256,12 @@ class Links:
     RAW_GITHUB = 'https://raw.githubusercontent.com/'
 
     def __init__(self, registry: Path, survey: Path) -> None:
-        self.sources = readFrame(registry).sources
-        deposits = readCsv(survey / 'deposit_files.csv')
+        self.sources = read_frame(registry).sources
+        deposits = read_csv(survey / 'deposit_files.csv')
         labelled = deposits[deposits['label'] != '']
         self.deposits = dict(zip(labelled['label'], labelled['link']))  # Tier D's labels
 
-    def resolveUrls(self, label: str, object: str, file: str) -> tuple[str, str]:
+    def resolve_urls(self, label: str, object: str, file: str) -> tuple[str, str]:
         """GitHub's CRAN mirror tags every package version; base R's objects sit in the R
         source tarball under src/library/datasets."""
         source = self.sources[label]
@@ -275,9 +275,9 @@ class Links:
         if source.kind == 'git':
             tree = f'{source.name}/tree/{source.pin}/{quote(posixpath.dirname(file))}'
             return tree, f'{source.name}/blob/{source.pin}/{quote(file)}'
-        return self._resolvePage(label, source.name), source.name
+        return self._resolve_page(label, source.name), source.name
 
-    def _resolvePage(self, label: str, download: str) -> str:
+    def _resolve_page(self, label: str, download: str) -> str:
         """A url source's page: a Tier D deposit's, at doi.org where its link holds a DOI; the
         page a host's download names; else the page its label's prefix names."""
         if label in self.deposits:
@@ -302,25 +302,25 @@ class Links:
         return PAGES[prefix].format(rest=label.removeprefix(prefix))
 
 
-def renderHelpPage(registry: Path, label: str, object: str) -> str:
+def render_help_page(registry: Path, label: str, object: str) -> str:
     """The help page the reader saw, folded."""
     path = registry / 'help' / label / f'{object}.txt'
     text = DEPOSIT_LINE.sub('', path.read_text(), count=1)
-    return _foldPage('help page', text)
+    return _fold_page('help page', text)
 
 
-def _foldPage(summary: str, text: str) -> str:
+def _fold_page(summary: str, text: str) -> str:
     if len(text) > HELP_CHARACTERS:
         text = f'{text[:HELP_CHARACTERS]}\n[cut at {HELP_CHARACTERS:,} characters]'
     return f'<details><summary>{summary}</summary>\n\n~~~~\n{text}\n~~~~\n\n</details>\n'
 
 
-def renderSourcePage(registry: Path, label: str) -> str:
+def render_source_page(registry: Path, label: str) -> str:
     """The host's description of the source, folded, or nothing where no pass fetched one."""
     path = registry / 'help' / SOURCE_PAGES / f'{label}.md'
     if not path.exists():
         return ''
-    return _foldPage('source documentation', path.read_text())
+    return _fold_page('source documentation', path.read_text())
 
 
 # =====================================================================================
@@ -331,7 +331,7 @@ class Verifier:
         self.registry = registry
         self.candidates = candidates
         self.survey = survey
-        self.rows = readCsv(registry / 'registry.csv').to_dict('records')
+        self.rows = read_csv(registry / 'registry.csv').to_dict('records')
 
     # ---------------------------------------------------------------------------------
     # draw: candidates -> strata -> quotas -> sample
@@ -339,19 +339,19 @@ class Verifier:
     def draw(self) -> None:
         """sample.csv: `SAMPLE_SIZE` unchecked candidates over tier × `verified`, each with its
         file from the manifest."""
-        unchecked = self._listUnchecked()
-        drawn = drawSample(unchecked, STRATA, SAMPLE_SIZE, SEED)
-        manifest = readCsv(self.registry / 'manifest.csv')[['source', 'object', 'file']]
+        unchecked = self._list_unchecked()
+        drawn = draw_sample(unchecked, STRATA, SAMPLE_SIZE, SEED)
+        manifest = read_csv(self.registry / 'manifest.csv')[['source', 'object', 'file']]
         with_files = drawn.merge(manifest, on=['source', 'object'], validate='many_to_one')
         sample = with_files.reindex(columns=SAMPLE_COLUMNS, fill_value='')  # no exclusions
         sample.to_csv(self.survey / 'sample.csv', index=False, quoting=csv.QUOTE_ALL)
         print(f'draw: {len(sample)} rows of {len(unchecked)}, seed {SEED}')
 
-    def _listUnchecked(self) -> pd.DataFrame:
+    def _list_unchecked(self) -> pd.DataFrame:
         """The candidates not hand-checked yet, in registry order, each with its stratum."""
         rows = pd.DataFrame(self.rows)
         ids = pd.Series([Row.parse(cells).id for cells in self.rows], index=rows.index)
-        candidate = ids.isin(readCsv(self.candidates)['id'])
+        candidate = ids.isin(read_csv(self.candidates)['id'])
         unchecked = rows[candidate & (rows['verified'] != 'hand')]
         return unchecked.assign(stratum=unchecked['tier'] + '/' + unchecked['verified'])
 
@@ -361,20 +361,20 @@ class Verifier:
     def handoff(self, batch: int) -> str:
         """One batch as Markdown for Alex's check in the browser: page and download URLs, never
         a local path."""
-        sample = readCsv(self.survey / 'sample.csv')
+        sample = read_csv(self.survey / 'sample.csv')
         rows = sample[sample['batch'] == str(batch)].to_dict('records')
         links = Links(self.registry, HERE)  # the survey's deposits, whichever --survey
         sections = []
         for number, row in enumerate(rows, start=1):
-            sections.append(self._renderSection(number, row, links))
+            sections.append(self._render_section(number, row, links))
         reasons = ', '.join(f'`{reason}`' for reason in EXCLUSION_REASONS)
         head = HANDOFF_HEAD.format(
             batch=batch, n=len(sections), reasons=reasons, characters=HELP_CHARACTERS
         )
         return head + ''.join(sections)
 
-    def _renderSection(self, number: int, row: dict, links: Links) -> str:
-        page, download = links.resolveUrls(row['source'], row['object'], row['file'])
+    def _render_section(self, number: int, row: dict, links: Links) -> str:
+        page, download = links.resolve_urls(row['source'], row['object'], row['file'])
         if row['reason']:
             filing = 'excluded'
             fields = EXCLUSION
@@ -384,13 +384,13 @@ class Verifier:
         heading = f'{row["source"]} · {row["object"]} · {filing} ({row["stratum"]})'
         pointers = f'- page: {page}\n- download: {download} (file `{row["file"]}`)\n'
         if row['documentation']:
-            documents = ''.join(f'  - {url}\n' for url in splitList(row['documentation']))
+            documents = ''.join(f'  - {url}\n' for url in split_list(row['documentation']))
             pointers += f'- documentation:\n{documents}'
         if row['call']:
             pointers += f'- check first: {row["call"]}\n'
         reading = ''.join(f'- {field}: {row[field] or "-"}\n' for field in fields)
-        help_page = renderHelpPage(self.registry, row['source'], row['object'])
-        details = help_page + renderSourcePage(self.registry, row['source'])
+        help_page = render_help_page(self.registry, row['source'], row['object'])
+        details = help_page + render_source_page(self.registry, row['source'])
         return f'\n## {number}. {heading}\n\n{pointers}{reading}\n{details}'
 
     # ---------------------------------------------------------------------------------
@@ -400,7 +400,7 @@ class Verifier:
         """The share of sampled rows whose reading at draw time the merged registry still holds,
         per field and pool."""
         key = list(REGISTRY.key)
-        sample = readCsv(self.survey / 'sample.csv')
+        sample = read_csv(self.survey / 'sample.csv')
         registry = pd.DataFrame(self.rows)
         joined = sample.merge(
             registry, on=key, how='left', suffixes=('', '_merged'), indicator=True
@@ -409,7 +409,7 @@ class Verifier:
         readings = joined.fillna('')
         compared = {}
         for field in COMPARED:
-            compared[field] = self._compareField(
+            compared[field] = self._compare_field(
                 field, readings[field], readings[f'{field}_merged']
             )
         stood = pd.DataFrame(compared).where(kept, False, axis=0)
@@ -430,11 +430,11 @@ class Verifier:
         print(f'agree: {len(sample)} rows')
 
     @staticmethod
-    def _compareField(field: str, drawn: pd.Series, merged: pd.Series) -> pd.Series:
+    def _compare_field(field: str, drawn: pd.Series, merged: pd.Series) -> pd.Series:
         """A reading rewritten in another order or spacing stands: `;`-lists are sets, `a:b` is
         the term `b:a`, a formula's whitespace carries no meaning."""
         if field in (*COLUMN_LIST_COLUMNS, *TERM_COLUMNS, 'random_slopes'):
-            return drawn.map(Verifier._splitTerms) == merged.map(Verifier._splitTerms)
+            return drawn.map(Verifier._split_terms) == merged.map(Verifier._split_terms)
         if field == 'formula':
             spaceless = r'\s+'
             return drawn.str.replace(spaceless, '', regex=True) == merged.str.replace(
@@ -443,8 +443,8 @@ class Verifier:
         return drawn == merged
 
     @staticmethod
-    def _splitTerms(value: str) -> frozenset[frozenset[str]]:
-        return frozenset(frozenset(parts(term)) for term in splitList(value))
+    def _split_terms(value: str) -> frozenset[frozenset[str]]:
+        return frozenset(frozenset(parts(term)) for term in split_list(value))
 
 
 # =====================================================================================

@@ -6,8 +6,8 @@ from mixedbench.frequentist.lme4 import (
     Fit,
     Status,
     Term,
-    buildDesign,
+    build_design,
     fit,
 )
 
-__all__ = ['LME4', 'Design', 'Factor', 'Family', 'Fit', 'Status', 'Term', 'buildDesign', 'fit']
+__all__ = ['LME4', 'Design', 'Factor', 'Family', 'Fit', 'Status', 'Term', 'build_design', 'fit']

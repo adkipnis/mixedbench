@@ -25,8 +25,8 @@ from typing import Literal, get_args
 
 import pandas as pd
 from mixedbench import contract, registry
-from mixedbench.contract import FAMILY, Grouping, Problem, contractHash, materialize, storedHash
-from mixedbench.registry.row import Row, readCsv, splitList
+from mixedbench.contract import FAMILY, Grouping, Problem, contract_hash, materialize, stored_hash
+from mixedbench.registry.row import Row, read_csv, split_list
 
 Version = Literal['1.1']
 Tier = Literal['R', 'E', 'T', 'D', 'O']
@@ -87,30 +87,30 @@ def select(
       or read a subset of the rows. lme4 fits only `gaussian`, `bernoulli` and `poisson` rows.
     A count takes an int, matched exactly, or an inclusive `(low, high)` with `None` for an
     open end. A categorical axis takes one value or a list."""
-    candidates = _listCandidates()
+    candidates = _list_candidates()
     categories = {'tier': tier, 'family': family, 'grouping': grouping, 'fit': fit}
     for axis, wanted in categories.items():
         if wanted is not None:
-            values = _checkValues(axis, wanted)
-            candidates = [c for c in candidates if _holdsValue(c, axis, values)]
+            values = _check_values(axis, wanted)
+            candidates = [c for c in candidates if _holds_value(c, axis, values)]
     counts = {'n': n, 'd': d, 'm': m, 'q': q, 'n_i': n_i}
     for axis, wanted in counts.items():
         if wanted is not None:
-            low, high = _checkRange(axis, wanted)
-            candidates = [c for c in candidates if _holdsRange(_spanCounts(c, axis), low, high)]
+            low, high = _check_range(axis, wanted)
+            candidates = [c for c in candidates if _holds_range(_span_counts(c, axis), low, high)]
     return pd.DataFrame(candidates, columns=list(AXES))
 
 
 # ----------------------------------------------------------------------------------------------
 # list -> axes -> matches
 # ----------------------------------------------------------------------------------------------
-def _listCandidates() -> list[dict]:
+def _list_candidates() -> list[dict]:
     """Returns each candidate's axes: its dimensions from the list, its tier and family from its
     registry row, and the fitters that passed."""
     rows = {row.id: row for row in registry.rows()}
     statuses = registry.fits()
     candidates = []
-    for cells in readCsv(path('1.1') / 'candidates.csv').to_dict('records'):
+    for cells in read_csv(path('1.1') / 'candidates.csv').to_dict('records'):
         id = cells['id']
         row = rows[id]
         family, _ = FAMILY[row.response_type]
@@ -121,21 +121,21 @@ def _listCandidates() -> list[dict]:
             'grouping': cells['grouping'],
             'n': int(cells['n']),
             'd': int(cells['d']),
-            'factors': splitList(cells['factors']),
-            'm': _splitCounts(cells['m']),
-            'q': _splitCounts(cells['q']),
-            'n_i_min': _splitCounts(cells['n_i_min']),
-            'n_i_max': _splitCounts(cells['n_i_max']),
+            'factors': split_list(cells['factors']),
+            'm': _split_counts(cells['m']),
+            'q': _split_counts(cells['q']),
+            'n_i_min': _split_counts(cells['n_i_min']),
+            'n_i_max': _split_counts(cells['n_i_max']),
             'fit': ('lme4',) if statuses.get(id) in PASSED else (),
         })  # fmt: skip
     return candidates
 
 
-def _splitCounts(cell: str) -> tuple[int, ...]:
-    return tuple(int(value) for value in splitList(cell))
+def _split_counts(cell: str) -> tuple[int, ...]:
+    return tuple(int(value) for value in split_list(cell))
 
 
-def _checkValues(axis: str, wanted: str | list[str]) -> list[str]:
+def _check_values(axis: str, wanted: str | list[str]) -> list[str]:
     """Returns the wanted values as a list. Raises on a value the axis does not take."""
     values = [wanted] if isinstance(wanted, str) else list(wanted)
     for value in values:
@@ -144,12 +144,12 @@ def _checkValues(axis: str, wanted: str | list[str]) -> list[str]:
     return values
 
 
-def _holdsValue(candidate: dict, axis: str, values: list[str]) -> bool:
+def _holds_value(candidate: dict, axis: str, values: list[str]) -> bool:
     held = candidate[axis] if axis == 'fit' else (candidate[axis],)  # each fitter that passed
     return any(value in values for value in held)
 
 
-def _checkRange(axis: str, wanted: Range) -> tuple[int | None, int | None]:
+def _check_range(axis: str, wanted: Range) -> tuple[int | None, int | None]:
     """Returns the wanted range's ends, an int as both. Raises on a reversed range."""
     low, high = wanted if isinstance(wanted, tuple) else (wanted, wanted)
     if low is not None and high is not None and low > high:
@@ -157,7 +157,7 @@ def _checkRange(axis: str, wanted: Range) -> tuple[int | None, int | None]:
     return low, high
 
 
-def _spanCounts(candidate: dict, axis: str) -> tuple[int, int]:
+def _span_counts(candidate: dict, axis: str) -> tuple[int, int]:
     """Returns the smallest and the largest value a range must hold: the problem's, each
     factor's, or each group's of each factor."""
     match axis:
@@ -169,7 +169,7 @@ def _spanCounts(candidate: dict, axis: str) -> tuple[int, int]:
             return min(candidate['n_i_min']), max(candidate['n_i_max'])
 
 
-def _holdsRange(span: tuple[int, int], low: int | None, high: int | None) -> bool:
+def _holds_range(span: tuple[int, int], low: int | None, high: int | None) -> bool:
     smallest, largest = span
     above = low is None or smallest >= low
     below = high is None or largest <= high
@@ -184,13 +184,13 @@ class _Suite:
     def load(self, id: str) -> Problem:
         if id not in self.hashes:
             raise KeyError(f'{id} is not in suite {self.version}')
-        if storedHash(id, self.cache) != self.hashes[id]:
+        if stored_hash(id, self.cache) != self.hashes[id]:
             self._build(id)
         return contract.load(id, self.cache)
 
     @cached_property
     def hashes(self) -> dict[str, str]:
-        listed = readCsv(path(self.version) / 'candidates.csv')
+        listed = read_csv(path(self.version) / 'candidates.csv')
         return dict(zip(listed['id'], listed['contract_hash']))
 
     # ------------------------------------------------------------------------------------------
@@ -210,7 +210,7 @@ class _Suite:
         """Checked before it is written, so the cache never holds a problem off the list."""
         row = self._rows[id]
         problem = Problem.build(row, self._tables.load(row))
-        built = contractHash(problem)
+        built = contract_hash(problem)
         if built != self.hashes[id]:
             raise ValueError(
                 f'{id} builds to contract hash {built}, suite {self.version} lists '

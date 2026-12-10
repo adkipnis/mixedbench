@@ -14,8 +14,8 @@ import numpy as np
 import pandas as pd
 import pytest
 from mixedbench import registry, suite
-from mixedbench.contract import Problem, contractHash, materialize, storedHash
-from mixedbench.registry.row import writeCsv
+from mixedbench.contract import Problem, contract_hash, materialize, stored_hash
+from mixedbench.registry.row import write_csv
 from mixedbench.suite import members
 
 # suite 1.1's list, copied by hand
@@ -26,7 +26,7 @@ FIRST_TWO = {
 }
 
 
-def refuseNetwork(*args: object, **kwargs: object) -> socket.socket:
+def refuse_network(*args: object, **kwargs: object) -> socket.socket:
     raise AssertionError('load opened a socket')
 
 
@@ -41,9 +41,9 @@ def test_a_problem_builds_to_its_listed_hash_then_loads_offline(
 ) -> None:
     """The first call fetches lme4 and builds; the second needs the cache alone."""
     built = suite.load('lme4/sleepstudy/1', tmp_path)
-    monkeypatch.setattr(socket, 'socket', refuseNetwork)
+    monkeypatch.setattr(socket, 'socket', refuse_network)
     cached = suite.load('lme4/sleepstudy/1', tmp_path)
-    assert contractHash(built) == contractHash(cached) == SLEEPSTUDY
+    assert contract_hash(built) == contract_hash(cached) == SLEEPSTUDY
 
 
 @pytest.mark.network
@@ -53,16 +53,16 @@ def test_files_written_with_another_hash_are_rebuilt(tmp_path: Path) -> None:
     [row] = [row for row in registry.rows() if row.id == 'lme4/sleepstudy/1']
     table = registry.Tables(tmp_path).load(row)
     materialize(Problem.build(row, table.iloc[:-1]), tmp_path)
-    assert storedHash('lme4/sleepstudy/1', tmp_path) != SLEEPSTUDY
+    assert stored_hash('lme4/sleepstudy/1', tmp_path) != SLEEPSTUDY
     problem = suite.load('lme4/sleepstudy/1', tmp_path)
-    assert contractHash(problem) == SLEEPSTUDY
+    assert contract_hash(problem) == SLEEPSTUDY
 
 
 @pytest.mark.network
 def test_a_suites_problems_come_one_at_a_time_in_list_order(tmp_path: Path) -> None:
     """Lazily: taking the first two fetches lme4 alone, not the suite's few GB."""
     problems = suite.problems('1.1', tmp_path)
-    first = {id: contractHash(problem) for id, problem in islice(problems, 2)}
+    first = {id: contract_hash(problem) for id, problem in islice(problems, 2)}
     assert list(first.items()) == list(FIRST_TWO.items())
 
 
@@ -74,15 +74,15 @@ def test_a_problem_that_builds_off_its_listed_hash_raises_and_writes_nothing(
     listed = tmp_path / 'list'
     listed.mkdir()
     moved = pd.DataFrame({'id': ['lme4/sleepstudy/1'], 'contract_hash': ['0' * 64]})
-    writeCsv(moved, listed / 'candidates.csv')
+    write_csv(moved, listed / 'candidates.csv')
 
-    def movedList(version: suite.Version) -> Path:
+    def moved_list(version: suite.Version) -> Path:
         return listed
 
-    monkeypatch.setattr(members, 'path', movedList)
+    monkeypatch.setattr(members, 'path', moved_list)
     with pytest.raises(ValueError, match='lme4/sleepstudy/1 builds to contract hash'):
         suite.load('lme4/sleepstudy/1', tmp_path)
-    assert storedHash('lme4/sleepstudy/1', tmp_path) is None
+    assert stored_hash('lme4/sleepstudy/1', tmp_path) is None
 
 
 # ==============================================================================================

@@ -4,19 +4,19 @@ the registry's two oversights before they are measured beside the registry as th
 pipeline:
 ---------
 excluded.csv and candidates.csv
--> the frame: each flat table with its stratum              FlatPass.deriveFrame
--> a read table's filing words and id-like columns          FlatPass.screenTable
+-> the frame: each flat table with its stratum              FlatPass.derive_frame
+-> a read table's filing words and id-like columns          FlatPass.screen_table
 -> flat_screen.csv, the second reading's worklist           FlatPass.screen
--> the sample: the screened frame decided by the verdicts   FlatPass._selectSample
--> each sample table with its response, or none             FlatPass._selectResponded
--> a named response's statistics, by its type               FlatPass._measureResponse
--> a table's sizes, design and column statistics            FlatPass.measureTable
+-> the sample: the screened frame decided by the verdicts   FlatPass._select_sample
+-> each sample table with its response, or none             FlatPass._select_responded
+-> a named response's statistics, by its type               FlatPass._measure_response
+-> a table's sizes, design and column statistics            FlatPass.measure_table
 -> flat.csv, flat_columns.csv, flat_response_statistics.csv FlatPass.measure
 -> quantiles.yaml and SUMMARY.md with the flat split        Summarizer.flush
 -> a hand check's sample: 50 verdicts, 25 or 15 responses   FlatPass.draw
 -> one batch as a prompt with page and download URLs        FlatPass.handoff
 -> the share of the hand check that stood per stratum       FlatPass.agree
--> the wide tables as an issue's list                       FlatPass.listWide
+-> the wide tables as an issue's list                       FlatPass.list_wide
 
 Run a step from the repo root; a hand check's steps name it, `verdict`, `response` or `recheck`:
 
@@ -36,16 +36,16 @@ import re
 from pathlib import Path
 
 import pandas as pd
-from columns import COLUMN_STATISTICS, measureMaxAbsRho, measureShape
-from dimensions import computeConditionIndex
-from mixedbench.contract import codeCovariate, columnKind, countWidth, dropAliased
+from columns import COLUMN_STATISTICS, measure_max_abs_rho, measure_shape
+from dimensions import compute_condition_index
+from mixedbench.contract import code_covariate, column_kind, count_width, drop_aliased
 from mixedbench.datasets import Loader
-from mixedbench.registry.row import readCsv, splitList, writeCsv
+from mixedbench.registry.row import read_csv, split_list, write_csv
 from pull import Puller
-from responses import MARGINAL_COLUMNS, codeResponse, measureResponse
+from responses import MARGINAL_COLUMNS, code_response, measure_response
 from schema import FLAT_RESPONSES, FLAT_VERDICTS, Table
-from sources import readFrame
-from verify import Links, drawSample, renderHelpPage
+from sources import read_frame
+from verify import Links, draw_sample, render_help_page
 
 HERE = Path(__file__).parent
 
@@ -73,7 +73,7 @@ NOT_FLAT = 'NOT FLAT:'
 UNSCREENED = {'words': '', 'id_columns': '', 'integer_columns': '', 'flagged': 'no'}
 # flat_screen.csv: one row per frame table; a list of words or columns is `;`-separated
 SCREEN_COLUMNS = ('source', 'object', 'tier', 'stratum', *UNSCREENED)
-COLUMN_TYPES = ('continuous', 'binary', 'categorical', 'ordered')  # the kinds `columnKind` gives
+COLUMN_TYPES = ('continuous', 'binary', 'categorical', 'ordered')  # the kinds `column_kind` gives
 # flat.csv: one row per table of the flat sample, how it got in, its response, its sizes and
 # its design
 FLAT_COLUMNS = (
@@ -234,17 +234,17 @@ class VerdictCheck:
         'integer_columns': 'integer columns',
     }
 
-    def selectPopulation(self, flat: FlatPass) -> pd.DataFrame:
+    def select_population(self, flat: FlatPass) -> pd.DataFrame:
         """The sample's tables with how they got in; read/integer holds the unflagged tables the
         dropped integer-levels rule alone would have flagged."""
         population = []
-        for _, row in flat._selectSample().iterrows():
-            stratum = {'stratum': self._findStratum(row)}
-            population.append(row.to_dict() | flat._findBasis(row) | stratum)
+        for _, row in flat._select_sample().iterrows():
+            stratum = {'stratum': self._find_stratum(row)}
+            population.append(row.to_dict() | flat._find_basis(row) | stratum)
         return pd.DataFrame(population)
 
     @staticmethod
-    def _findStratum(row: pd.Series) -> str:
+    def _find_stratum(row: pd.Series) -> str:
         if row['stratum'] == 'prescreened':
             return 'prescreened'
         if row['flagged'] == 'yes':
@@ -253,27 +253,27 @@ class VerdictCheck:
             return 'read/integer'
         return 'read/unflagged'
 
-    def renderLines(self, row: pd.Series) -> list[str]:
+    def render_lines(self, row: pd.Series) -> list[str]:
         second_reading = row['evidence'] if row['basis'] == 'second reading' else '-'
         return [
             f'- filing: {row["detail"]}',
-            f'- screen: {self._renderScreen(row)}',
+            f'- screen: {self._render_screen(row)}',
             f'- second reading: {second_reading}',
         ]
 
     @classmethod
-    def _renderScreen(cls, row: pd.Series) -> str:
+    def _render_screen(cls, row: pd.Series) -> str:
         reasons = []
         for column, name in cls.SCREEN_REASONS.items():
-            names = [f'`{c}`' for c in splitList(row[column])]
+            names = [f'`{c}`' for c in split_list(row[column])]
             if names:
                 reasons.append(f'{name} {", ".join(names)}')
         return '; '.join(reasons) or '-'
 
     @staticmethod
-    def findStood(flat: FlatPass, drawn: pd.DataFrame) -> pd.Series:
+    def find_stood(flat: FlatPass, drawn: pd.DataFrame) -> pd.Series:
         """A table the check took out of the frame or the sample did not stand."""
-        kept = flat._selectSample()[['source', 'object']]
+        kept = flat._select_sample()[['source', 'object']]
         joined = drawn.merge(kept, on=['source', 'object'], how='left', indicator=True)
         return joined['_merge'] == 'both'
 
@@ -292,21 +292,21 @@ class ResponseCheck:
     HEAD = RESPONSE_HEAD
 
     @staticmethod
-    def selectPopulation(flat: FlatPass) -> pd.DataFrame:
-        responded = flat._selectResponded()
+    def select_population(flat: FlatPass) -> pd.DataFrame:
+        responded = flat._select_responded()
         named = responded['response'] != 'none'
         stratum = named.map({True: 'named', False: 'none'})
         return responded.assign(evidence=responded['response_evidence'], stratum=stratum)
 
     @staticmethod
-    def renderLines(row: pd.Series) -> list[str]:
+    def render_lines(row: pd.Series) -> list[str]:
         return [f'- response: {row["response"]}', f'- evidence: {row["evidence"]}']
 
     @staticmethod
-    def findStood(flat: FlatPass, drawn: pd.DataFrame) -> pd.Series:
+    def find_stood(flat: FlatPass, drawn: pd.DataFrame) -> pd.Series:
         """A hand correction replaced the response in flat_responses.csv, and a table the check
         took out of the frame or the sample has none."""
-        kept = flat._selectResponded()[['source', 'object', 'response']]
+        kept = flat._select_responded()[['source', 'object', 'response']]
         joined = drawn.merge(kept, on=['source', 'object'], how='left', suffixes=('', '_merged'))
         return joined['response'] == joined['response_merged']
 
@@ -322,9 +322,9 @@ class ResponseRecheck(ResponseCheck):
     SAMPLE = 'flat_response_recheck_sample.csv'
     AGREEMENT = 'flat_response_recheck_agreement.csv'
 
-    def selectPopulation(self, flat: FlatPass) -> pd.DataFrame:
-        population = super().selectPopulation(flat)
-        drawn = readCsv(flat.survey / ResponseCheck.SAMPLE)[['source', 'object']]
+    def select_population(self, flat: FlatPass) -> pd.DataFrame:
+        population = super().select_population(flat)
+        drawn = read_csv(flat.survey / ResponseCheck.SAMPLE)[['source', 'object']]
         joined = population.merge(drawn, on=['source', 'object'], how='left', indicator=True)
         fresh = (joined['_merge'] == 'left_only') & (joined['stratum'] == 'none')
         return joined[fresh].drop(columns='_merge')
@@ -341,12 +341,12 @@ class FlatPass:
     def __init__(self, registry: Path, survey: Path, loader: Loader | None = None) -> None:
         self.registry, self.survey = Path(registry), Path(survey)
         self.loader = loader or Loader(self.registry / 'cache')
-        self.sources = readFrame(self.registry).sources
+        self.sources = read_frame(self.registry).sources
 
     def screen(self) -> None:
         """flat_screen.csv: every frame table with its stratum, a read one with its screen."""
-        screened = self._screenFrame()
-        writeCsv(screened[list(SCREEN_COLUMNS)], self.survey / 'flat_screen.csv')
+        screened = self._screen_frame()
+        write_csv(screened[list(SCREEN_COLUMNS)], self.survey / 'flat_screen.csv')
 
     def measure(self) -> None:
         """flat.csv and flat_columns.csv: every table of the flat sample, measured without its
@@ -354,52 +354,52 @@ class FlatPass:
         Refuses, naming them, while a flagged table has no verdict, a sample table no response or
         a named response no type."""
         tables, columns, responses = [], [], []
-        for _, row in self._selectResponded().iterrows():
+        for _, row in self._select_responded().iterrows():
             table = self.loader.load(self.sources[row['source']], row['object'])
             identity = {c: row[c] for c in ('source', 'object', 'tier')}
             response = row['response']
             covariates = table
             if response != 'none':
                 covariates = table.drop(columns=response)
-                responses.append(identity | self._measureResponse(table, covariates, row))
-            measured, measured_columns = self.measureTable(covariates)
-            how = {'stratum': row['stratum']} | self._findBasis(row) | {'response': response}
+                responses.append(identity | self._measure_response(table, covariates, row))
+            measured, measured_columns = self.measure_table(covariates)
+            how = {'stratum': row['stratum']} | self._find_basis(row) | {'response': response}
             tables.append(identity | how | measured)
             for column in measured_columns:
                 columns.append(identity | column)
-        writeCsv(pd.DataFrame(tables, columns=FLAT_COLUMNS), self.registry / 'flat.csv')
+        write_csv(pd.DataFrame(tables, columns=FLAT_COLUMNS), self.registry / 'flat.csv')
         flat_columns = pd.DataFrame(columns, columns=FLAT_COLUMN_COLUMNS)
-        writeCsv(flat_columns, self.registry / 'flat_columns.csv')
+        write_csv(flat_columns, self.registry / 'flat_columns.csv')
         statistics = pd.DataFrame(responses, columns=FLAT_RESPONSE_STATISTIC_COLUMNS)
-        writeCsv(statistics, self.registry / 'flat_response_statistics.csv')
+        write_csv(statistics, self.registry / 'flat_response_statistics.csv')
 
     # ---------------------------------------------------------------------------------
     # pipeline: merged files -> frame -> a read table's screen
     # ---------------------------------------------------------------------------------
 
-    def deriveFrame(self) -> pd.DataFrame:
+    def derive_frame(self) -> pd.DataFrame:
         """The exclusions filed `no grouping structure` joined to their candidates rows, with
         their stratum, in frame order."""
-        excluded = readCsv(self.registry / 'excluded.csv')
+        excluded = read_csv(self.registry / 'excluded.csv')
         flat = excluded[excluded['reason'] == 'no grouping structure']
-        candidates = readCsv(self.survey / 'candidates.csv')
+        candidates = read_csv(self.survey / 'candidates.csv')
         frame = candidates.merge(flat, on=['tier', 'source', 'object'])
         frame = frame[frame['screen'].isin(STRATA)].reset_index(drop=True)
         return frame.assign(stratum=frame['screen'].map(STRATA))
 
-    def _screenFrame(self) -> pd.DataFrame:
+    def _screen_frame(self) -> pd.DataFrame:
         """The frame with each read table's screen; a prescreened table stays unscreened."""
-        frame = self.deriveFrame()
+        frame = self.derive_frame()
         screenings = []
         for _, row in frame.iterrows():
             screening = UNSCREENED
             if row['stratum'] == 'read':
                 table = self.loader.load(self.sources[row['source']], row['object'])
-                screening = self.screenTable(row['detail'], table)
+                screening = self.screen_table(row['detail'], table)
             screenings.append(screening)
         return frame.join(pd.DataFrame(screenings, index=frame.index, columns=list(UNSCREENED)))
 
-    def screenTable(self, detail: str, table: pd.DataFrame) -> dict[str, str]:
+    def screen_table(self, detail: str, table: pd.DataFrame) -> dict[str, str]:
         """A read table's screen: the words of its filing line that say grouped data stored wide
         or repeated, its columns that could index groups and are named like an id, and those of
         many integer levels, which flag nothing."""
@@ -407,11 +407,11 @@ class FlatPass:
         id_columns, integer_columns = [], []
         for column in table.columns:
             values = table[column]
-            if not Puller.canGroup(values):
+            if not Puller.can_group(values):
                 continue
-            if self._isIdLike(str(column)):
+            if self._is_id_like(str(column)):
                 id_columns.append(str(column))
-            if self._isInteger(values) and values.nunique() > MANY_LEVELS:
+            if self._is_integer(values) and values.nunique() > MANY_LEVELS:
                 integer_columns.append(str(column))
         return {
             'words': ';'.join(words),
@@ -421,13 +421,13 @@ class FlatPass:
         }
 
     @staticmethod
-    def _isIdLike(name: str) -> bool:
+    def _is_id_like(name: str) -> bool:
         name = name.lower()
         return name.endswith('id') or name == 'idx' or name.startswith(ID_STEMS)
 
     @staticmethod
-    def _isInteger(values: pd.Series) -> bool:
-        """Whether a column that could index groups holds integers: `canGroup` refused a
+    def _is_integer(values: pd.Series) -> bool:
+        """Whether a column that could index groups holds integers: `can_group` refused a
         fractional float."""
         return pd.api.types.is_integer_dtype(values) or pd.api.types.is_float_dtype(values)
 
@@ -435,31 +435,31 @@ class FlatPass:
     # pipeline: screened frame -> sample -> a table's rows of the two flat files
     # ---------------------------------------------------------------------------------
 
-    def _selectSample(self) -> pd.DataFrame:
+    def _select_sample(self) -> pd.DataFrame:
         """The screened frame's tables in the flat sample, each with its verdict and its response,
         blank where it has none: a verdict decides its table whatever the screen said; without
         one, a prescreened or unflagged table is in. A table the response reading found not flat
         is flagged as the screen's are."""
-        verdicts = self._readBookkeeping(FLAT_VERDICTS)
-        responses = self._readBookkeeping(FLAT_RESPONSES)
+        verdicts = self._read_bookkeeping(FLAT_VERDICTS)
+        responses = self._read_bookkeeping(FLAT_RESPONSES)
         responses = responses.rename(columns={'evidence': 'response_evidence'})
-        screened = self._screenFrame().merge(verdicts, on=['source', 'object'], how='left')
+        screened = self._screen_frame().merge(verdicts, on=['source', 'object'], how='left')
         screened = screened.merge(responses, on=['source', 'object'], how='left').fillna('')
         found_not_flat = screened['response_evidence'].str.startswith(NOT_FLAT)
         flagged = (screened['flagged'] == 'yes') | found_not_flat
         unread = screened[flagged & (screened['verdict'] == '')]
-        self._refuseUnread(unread, 'flagged tables without a verdict')
+        self._refuse_unread(unread, 'flagged tables without a verdict')
         return screened[screened['verdict'].isin(['', 'flat'])]
 
     @staticmethod
-    def _refuseUnread(unread: pd.DataFrame, waiting: str) -> None:
+    def _refuse_unread(unread: pd.DataFrame, waiting: str) -> None:
         """Refuses, naming them, the tables that wait for a reading."""
         if not unread.empty:
             names = '\n'.join(unread['source'] + ' ' + unread['object'])
             raise ValueError(f'{len(unread)} {waiting}:\n{names}')
 
     @staticmethod
-    def _findBasis(row: pd.Series) -> dict[str, str]:
+    def _find_basis(row: pd.Series) -> dict[str, str]:
         """How a sample table got in: the second reading's verdict, else the pre-screen's, else
         the first reading's filing line."""
         if row['verdict'] != '':
@@ -468,57 +468,57 @@ class FlatPass:
             return {'basis': 'prescreen', 'evidence': row['screen']}
         return {'basis': 'first reading', 'evidence': row['detail']}
 
-    def _selectResponded(self) -> pd.DataFrame:
+    def _select_responded(self) -> pd.DataFrame:
         """The sample, refused while a table has no response, so that a blank never counts as
         named, or a named response no type. The merge refused a response its table lacks."""
-        sample = self._selectSample()
-        self._refuseUnread(sample[sample['response'] == ''], 'sample tables without a response')
+        sample = self._select_sample()
+        self._refuse_unread(sample[sample['response'] == ''], 'sample tables without a response')
         untyped = (sample['response'] != 'none') & (sample['response_type'] == '')
-        self._refuseUnread(sample[untyped], 'named responses without a type')
+        self._refuse_unread(sample[untyped], 'named responses without a type')
         return sample
 
-    def _readBookkeeping(self, table: Table) -> pd.DataFrame:
+    def _read_bookkeeping(self, table: Table) -> pd.DataFrame:
         """A merged table of the survey, in its agent columns."""
-        return readCsv(self.survey / f'{table.name}.csv')[list(table.agentColumns)]
+        return read_csv(self.survey / f'{table.name}.csv')[list(table.agent_columns)]
 
     @staticmethod
-    def _measureResponse(table: pd.DataFrame, covariates: pd.DataFrame, row: pd.Series) -> dict:
+    def _measure_response(table: pd.DataFrame, covariates: pd.DataFrame, row: pd.Series) -> dict:
         """A named response measured as responses.csv measures a registry row's of its type,
         against every other column of its table."""
         response_type = row['response_type']
-        values = codeResponse(table, row['response'], response_type, row['trials'])
-        column_types = {c: columnKind(covariates[c]) for c in covariates.columns}
-        return measureResponse(values, response_type, table, column_types)
+        values = code_response(table, row['response'], response_type, row['trials'])
+        column_types = {c: column_kind(covariates[c]) for c in covariates.columns}
+        return measure_response(values, response_type, table, column_types)
 
-    def measureTable(self, table: pd.DataFrame) -> tuple[dict, list[dict]]:
+    def measure_table(self, table: pd.DataFrame) -> tuple[dict, list[dict]]:
         """A flat table's sizes and design statistics, and each column's statistics by the
         functions that measure the registry's."""
-        column_types = {c: columnKind(table[c]) for c in table.columns}
-        rho = measureMaxAbsRho(table, column_types)
+        column_types = {c: column_kind(table[c]) for c in table.columns}
+        rho = measure_max_abs_rho(table, column_types)
         columns, designed = [], []
         for column, (kind, levels) in column_types.items():
-            id_column = self._isIdColumn(table[column], kind, levels)
+            id_column = self._is_id_column(table[column], kind, levels)
             typed = {
                 'column': column,
                 'type': kind,
                 'K': levels,
                 'id_column': 'yes' if id_column else 'no',
             }
-            shape = measureShape(table[column], kind) | {'max_abs_rho': rho[column]}
+            shape = measure_shape(table[column], kind) | {'max_abs_rho': rho[column]}
             columns.append(typed | shape)
             if not id_column:
                 designed.append(column)
-        sizes = self._countColumns(table, column_types, designed)
-        return sizes | self._measureCondition(table[designed]), columns
+        sizes = self._count_columns(table, column_types, designed)
+        return sizes | self._measure_condition(table[designed]), columns
 
     @staticmethod
-    def _isIdColumn(values: pd.Series, kind: str, levels: int | str) -> bool:
+    def _is_id_column(values: pd.Series, kind: str, levels: int | str) -> bool:
         """Whether a column labels its rows: a categorical whose present values are all
         distinct, a design column per row."""
         return kind == 'categorical' and levels == values.notna().sum()
 
     @staticmethod
-    def _countColumns(
+    def _count_columns(
         table: pd.DataFrame, column_types: dict[str, tuple], designed: list[str]
     ) -> dict:
         """Every row and column, the columns of each kind, the id columns, and d_all over the
@@ -528,11 +528,11 @@ class FlatPass:
         for kind in COLUMN_TYPES:
             sizes[f'n_{kind}'] = kinds.count(kind)
         sizes['n_id_columns'] = len(column_types) - len(designed)
-        sizes['d_all'] = int(sum(countWidth(*column_types[c]) for c in designed))
+        sizes['d_all'] = int(sum(count_width(*column_types[c]) for c in designed))
         return sizes
 
     @staticmethod
-    def _measureCondition(table: pd.DataFrame) -> dict:
+    def _measure_condition(table: pd.DataFrame) -> dict:
         """condition_all over the rows complete in every column: the intercept and each column
         coded as the contract codes it, a coded column the columns before it span dropped and a
         continuous one standardized as the contract's full regime standardizes it. Blank when no
@@ -540,19 +540,19 @@ class FlatPass:
         complete = table.dropna()
         if complete.empty:
             return {}
-        coded = {column: codeCovariate(complete[column]) for column in complete.columns}
+        coded = {column: code_covariate(complete[column]) for column in complete.columns}
         width = 1 + sum(len(columns) for columns in coded.values())  # with `Intercept`
         if width > len(complete):  # singular by count, and the widest takes hours to drop
             return {'condition_all': float('inf')}
-        kept, _ = dropAliased(coded, len(complete))
+        kept, _ = drop_aliased(coded, len(complete))
         design = {'Intercept': pd.Series(1.0, index=complete.index)}
         for column, columns in kept.items():
-            kind, _ = columnKind(complete[column])
+            kind, _ = column_kind(complete[column])
             if kind == 'continuous' and columns:  # empty when dropped
                 raw = columns[column]
                 columns = {column: (raw - raw.mean()) / raw.std()}
             design |= columns
-        return {'condition_all': computeConditionIndex(pd.DataFrame(design))}
+        return {'condition_all': compute_condition_index(pd.DataFrame(design))}
 
     # ---------------------------------------------------------------------------------
     # a hand check: sample -> drawn tables -> a batch's prompt -> the share that stood
@@ -560,55 +560,55 @@ class FlatPass:
 
     def draw(self, check: HandCheck) -> None:
         """The check's sample: its size of the flat sample over its strata, in batches of 25."""
-        population = check.selectPopulation(self)
-        sample = drawSample(population, check.STRATA, check.SIZE, check.SEED)
-        writeCsv(sample[list(check.COLUMNS)], self.survey / check.SAMPLE)
+        population = check.select_population(self)
+        sample = draw_sample(population, check.STRATA, check.SIZE, check.SEED)
+        write_csv(sample[list(check.COLUMNS)], self.survey / check.SAMPLE)
 
     def handoff(self, check: HandCheck, batch: int) -> str:
         """One batch as a prompt for a check in the browser: page and download URLs, never a
         local path."""
-        sample = readCsv(self.survey / check.SAMPLE)
+        sample = read_csv(self.survey / check.SAMPLE)
         drawn = sample[sample['batch'] == str(batch)]
         links = Links(self.registry, self.survey)
         sections = []
         for number, (_, row) in enumerate(drawn.iterrows(), start=1):
-            sections.append(self._renderSection(number, row, links, check))
+            sections.append(self._render_section(number, row, links, check))
         head = check.HEAD.format(title=check.TITLE, batch=batch, n=len(sections))
         return head + ''.join(sections)
 
-    def _renderSection(self, number: int, row: pd.Series, links: Links, check: HandCheck) -> str:
-        page, download = links.resolveUrls(row['source'], row['object'], row['file'])
+    def _render_section(self, number: int, row: pd.Series, links: Links, check: HandCheck) -> str:
+        page, download = links.resolve_urls(row['source'], row['object'], row['file'])
         lines = [
             f'- page: {page}',
             f'- download: {download} (file `{row["file"]}`)',
-            *check.renderLines(row),
+            *check.render_lines(row),
         ]
         heading = f'## {number}. {row["source"]} · {row["object"]}'
-        help_page = renderHelpPage(self.registry, row['source'], row['object'])
+        help_page = render_help_page(self.registry, row['source'], row['object'])
         return f'\n{heading}\n\n' + '\n'.join(lines) + f'\n\n{help_page}'
 
     def agree(self, check: HandCheck) -> None:
         """The check's agreement file: the share of drawn tables that stood, per stratum and
         overall."""
-        drawn = readCsv(self.survey / check.SAMPLE)
-        stood = check.findStood(self, drawn)
+        drawn = read_csv(self.survey / check.SAMPLE)
+        stood = check.find_stood(self, drawn)
         rows = []
         for stratum in (*check.STRATA, 'all'):
             within = stood if stratum == 'all' else stood[drawn['stratum'] == stratum]
             rows.append(
                 {'stratum': stratum, 'tables': len(within), 'stood': round(within.mean(), 3)}
             )
-        writeCsv(pd.DataFrame(rows), self.survey / check.AGREEMENT)
+        write_csv(pd.DataFrame(rows), self.survey / check.AGREEMENT)
 
     # ---------------------------------------------------------------------------------
     # the wide list: verdicts -> the issue for the long forms
     # ---------------------------------------------------------------------------------
 
-    def listWide(self) -> str:
+    def list_wide(self) -> str:
         """The frame's tables judged `wide`, in frame order, a bullet each with its source and
         evidence. A table that has left the frame (e.g. a copy) is not listed."""
-        frame = self.deriveFrame()[['source', 'object']]
-        judged = frame.merge(self._readBookkeeping(FLAT_VERDICTS), on=['source', 'object'])
+        frame = self.derive_frame()[['source', 'object']]
+        judged = frame.merge(self._read_bookkeeping(FLAT_VERDICTS), on=['source', 'object'])
         wide = judged[judged['verdict'] == 'wide']
         bullets = []
         for _, row in wide.iterrows():
@@ -647,4 +647,4 @@ if __name__ == '__main__':
         case 'agree':
             flat.agree(CHECKS[args.check])
         case 'wide':
-            print(flat.listWide())
+            print(flat.list_wide())

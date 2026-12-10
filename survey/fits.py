@@ -10,8 +10,8 @@ pipeline:
 a registry row and its loaded table                    Fitter.run
 -> the rows its source fitted                          Preparations.prepare
 -> its formula fitted as written                       frequentist.fit
--> the variance components, R² and ICC per factor      measureFit
--> each factor named as the registry names it          nameFactor
+-> the variance components, R² and ICC per factor      measure_fit
+-> each factor named as the registry names it          name_factor
 -> the row's records in its run directory              Fitter.run
 -> fits.csv, in registry order                         Fitter.collect
 
@@ -30,13 +30,13 @@ from pathlib import Path
 
 import pandas as pd
 from mixedbench import registry
-from mixedbench.contract import FAMILY, digestId, findHolders, withComposites
+from mixedbench.contract import FAMILY, digest_id, find_holders, with_composites
 from mixedbench.datasets import Loader
 from mixedbench.frequentist import Fit, fit
 from mixedbench.registry.installed import Preparations
-from mixedbench.registry.row import Row, parts, writeCsv
+from mixedbench.registry.row import Row, parts, write_csv
 from schema import IDENTITY
-from sources import readFrame
+from sources import read_frame
 
 HERE = Path(__file__).parent
 
@@ -69,7 +69,7 @@ class Fitter:
         self.root = root
         self.loader = loader
         self.dir = dir
-        self.sources = readFrame(root).sources
+        self.sources = read_frame(root).sources
         rows = registry.rows(root / 'registry.csv')
         self.rows = [row for row in rows if row.response_type in RESPONSE_TYPES]
         fitted = {row.id for row in self.rows}
@@ -81,7 +81,7 @@ class Fitter:
     def run(self, index: int) -> None:
         """Fits the row at `index` among the rows fitted, replacing an earlier run of it."""
         row = self.rows[index]
-        dir = self.findDir(row)
+        dir = self.find_dir(row)
         if dir.exists():  # no file of an earlier run stays beside this run's records
             shutil.rmtree(dir)
         dir.mkdir(parents=True)
@@ -90,26 +90,26 @@ class Fitter:
         )
         table = self.preparations.prepare(row, loaded)
         fitted = fit(table, row.formula, FAMILY[row.response_type][0], dir, TIMEOUT)
-        records = measureFit(row, fitted, table)
+        records = measure_fit(row, fitted, table)
         (dir / 'records.json').write_text(json.dumps(records, indent=2))
 
     def collect(self) -> None:
         """Writes every row's records into fits.csv; raises where a row was never run."""
         fits = []
         for row in self.rows:
-            fits += json.loads((self.findDir(row) / 'records.json').read_text())
+            fits += json.loads((self.find_dir(row) / 'records.json').read_text())
         # Int64: a blank would make the counts floats
         table = pd.DataFrame(fits, columns=FIT_COLUMNS).astype({'n_obs': 'Int64', 'q': 'Int64'})
-        writeCsv(table, self.root / 'fits.csv')
+        write_csv(table, self.root / 'fits.csv')
 
-    def findDir(self, row: Row) -> Path:
-        return self.dir / digestId(row.id)
+    def find_dir(self, row: Row) -> Path:
+        return self.dir / digest_id(row.id)
 
 
 # =====================================================================================
 # fits.csv: a fit -> its components -> a row per factor
 # =====================================================================================
-def measureFit(row: Row, fitted: Fit, table: pd.DataFrame) -> list[dict]:
+def measure_fit(row: Row, fitted: Fit, table: pd.DataFrame) -> list[dict]:
     """A row per factor of the fit, its variance partition rounded.
     A fit without estimates leaves a row per registry factor, its statistics blank."""
     identity = {k: getattr(row, k) for k in IDENTITY}
@@ -140,7 +140,7 @@ def measureFit(row: Row, fitted: Fit, table: pd.DataFrame) -> list[dict]:
     fits = []
     for factor, sigma2 in fitted.variances.items():
         per_factor = {
-            'factor': nameFactor(factor, row, table),
+            'factor': name_factor(factor, row, table),
             'q': widths[factor],
             'sigma2': round(sigma2, 4),
             'icc': round(fitted.icc[factor], 4),
@@ -150,24 +150,24 @@ def measureFit(row: Row, fitted: Fit, table: pd.DataFrame) -> list[dict]:
     return fits
 
 
-def nameFactor(fitted: str, row: Row, table: pd.DataFrame) -> str:
+def name_factor(fitted: str, row: Row, table: pd.DataFrame) -> str:
     """The registry's grouping factor that groups the rows as the fitted factor does, else the
     fitted factor's own name. lme4 names a factor by its columns, `herd:region` for
     `(1 | region/herd)`, which groups the rows as `herd` does where every herd lies in one region."""
     if not set(parts(fitted)) <= set(table.columns):  # an expression, such as `factor(year)`
         return fitted
     for factor in row.grouping_factors:
-        if groupsAlike(table, factor, fitted):
+        if groups_alike(table, factor, fitted):
             return factor
     return fitted
 
 
-def groupsAlike(table: pd.DataFrame, a: str, b: str) -> bool:
+def groups_alike(table: pd.DataFrame, a: str, b: str) -> bool:
     """Whether two factors split the rows that observe both into the same groups."""
     if set(parts(a)) == set(parts(b)):
         return True
-    composed = withComposites(table, (a, b))
-    return len(findHolders(composed, a, b)) == 2
+    composed = with_composites(table, (a, b))
+    return len(find_holders(composed, a, b)) == 2
 
 
 # =====================================================================================

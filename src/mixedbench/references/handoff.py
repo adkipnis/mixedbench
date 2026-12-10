@@ -11,7 +11,7 @@ pipeline:
 a Problem
 -> the aliases of its response, coded columns and factors      aliases
 -> the aliased table as CSV, the model as JSON                 write
--> brms's draws and summaries under the contract's names       read, _contractNames
+-> brms's draws and summaries under the contract's names       read, _contract_names
 -> the diagnostics R reported                                  diagnostics
 """
 
@@ -63,21 +63,21 @@ class Handoff:
         aliases = {'y': self.problem.response}
         if self.problem.trials:
             aliases['n'] = self.problem.trials
-        for i, column in enumerate(self.problem.listCoded()[1:], start=1):
+        for i, column in enumerate(self.problem.list_coded()[1:], start=1):
             aliases[f'x{i}'] = column
         for i, factor in enumerate(self.problem.factors, start=1):
             aliases[f'g{i}'] = factor
         return aliases
 
     @cached_property
-    def _aliasOf(self) -> dict[str, str]:
+    def _alias_of(self) -> dict[str, str]:
         """Returns each column's alias, an interaction's being its term as R labels it."""
         alias_of = {'Intercept': 'Intercept'}
         for alias, column in self.aliases.items():
             alias_of[column] = alias
         # R lists a term's variables in the order they first appear in the formula,
         # which writes the design in order
-        interactions = self.problem.findInteractions()
+        interactions = self.problem.find_interactions()
         appearances = []
         for column in self.problem.design[1:]:
             parts = [alias_of[part] for part in interactions.get(column, (column,))]
@@ -101,8 +101,8 @@ class Handoff:
         table = standardized[list(self.aliases.values())]
         table.columns = list(self.aliases)
         table.to_csv(dir / 'table.csv', index=False)
-        priors = {name: self._brmsPrior(prior) for name, prior in self.problem.prior.items()}
-        summarized = [self._aliasOf[factor] for factor in self._summarized()]
+        priors = {name: self._brms_prior(prior) for name, prior in self.problem.prior.items()}
+        summarized = [self._alias_of[factor] for factor in self._summarized()]
         model = {
             'formula': self._formula(),
             'family': self.problem.family,
@@ -117,16 +117,16 @@ class Handoff:
     def _formula(self) -> str:
         """Writes the model in brms syntax."""
         response = 'y | trials(n)' if self.problem.trials else 'y'
-        covariates = [self._aliasOf[column] for column in self.problem.design[1:]]
+        covariates = [self._alias_of[column] for column in self.problem.design[1:]]
         fixed = covariates if covariates else ['1']
-        random = [self._randomTerm(factor) for factor in self.problem.factors]
+        random = [self._random_term(factor) for factor in self.problem.factors]
         predictors = ' + '.join(fixed + random)
         return f'{response} ~ {predictors}'
 
-    def _randomTerm(self, factor: str) -> str:
+    def _random_term(self, factor: str) -> str:
         """`(x | g)` for slopes correlated with the intercept, `(x || g)` for uncorrelated ones."""
-        g = self._aliasOf[factor]
-        slopes = [self._aliasOf[column] for column in self.problem.slopes(factor)]
+        g = self._alias_of[factor]
+        slopes = [self._alias_of[column] for column in self.problem.slopes(factor)]
         if not slopes:
             return f'(1 | {g})'
         bars = '|' if factor in self.problem.correlations else '||'
@@ -134,7 +134,7 @@ class Handoff:
         return f'({effects} {bars} {g})'
 
     @staticmethod
-    def _brmsPrior(prior: Prior) -> str:
+    def _brms_prior(prior: Prior) -> str:
         parameters = ', '.join(f'{p:g}' for p in prior.parameters)
         return f'{prior.distribution}({parameters})'
 
@@ -159,22 +159,22 @@ class Handoff:
         """Returns the draws R left in `dir` under the contract's names, per file they go to:
         `globals`, `locals` for the factors kept in full, `locals_summary` for the summarized."""
         raw = pyreadr.read_r(dir / 'draws.rds')[None]  # as brms named them
-        names = self._contractNames()
+        names = self._contract_names()
         draws = raw.rename(columns=names)
         draws['chain'] = draws['chain'] - 1
         draws['draw'] = draws.pop('iteration') - 1  # within its chain
-        files = {'globals': draws[['chain', 'draw', *self.problem.globalDraws()]]}
+        files = {'globals': draws[['chain', 'draw', *self.problem.global_draws()]]}
         summarized = self._summarized()
         full = [factor for factor in self.problem.factors if factor not in summarized]
         if full:
-            files['locals'] = draws[['chain', 'draw', *self._effectsOf(full)]]
+            files['locals'] = draws[['chain', 'draw', *self._effects_of(full)]]
         if summarized:
-            summary = self._readSummary(dir / 'locals_summary.rds')
-            effects = summary.loc[self._effectsOf(summarized)]
+            summary = self._read_summary(dir / 'locals_summary.rds')
+            effects = summary.loc[self._effects_of(summarized)]
             files['locals_summary'] = effects.rename_axis('name').reset_index()
         return files
 
-    def _contractNames(self) -> dict[str, str]:
+    def _contract_names(self) -> dict[str, str]:
         """Returns each brms variable's contract name, by the aliases in its label."""
         names = {'b_Intercept': 'Intercept', 'sigma': 'sigma'}
         for name in self.problem.parameters:
@@ -182,15 +182,15 @@ class Handoff:
                 names[f'b_{name}'] = name
         for column in self.problem.design[1:]:
             # brms's `rename()` drops brackets and writes `*` as `MU`: `I(x1*x1)` is `Ix1MUx1`
-            label = self._aliasOf[column].replace('(', '').replace(')', '').replace('*', 'MU')
+            label = self._alias_of[column].replace('(', '').replace(')', '').replace('*', 'MU')
             names[f'b_{label}'] = column
         for factor in self.problem.factors:
-            names.update(self._factorNames(factor))
+            names.update(self._factor_names(factor))
         return names
 
-    def _factorNames(self, factor: str) -> dict[str, str]:
+    def _factor_names(self, factor: str) -> dict[str, str]:
         """Returns the contract names of `factor`'s sds, correlations and random effects."""
-        alias = self._aliasOf
+        alias = self._alias_of
         g = alias[factor]
         slopes = self.problem.slopes(factor)
         names = {f'sd_{g}__Intercept': f'sd[{factor}]'}
@@ -204,17 +204,17 @@ class Handoff:
                 names[f'r_{g}[{j},{alias[column]}]'] = f'r[{column}|{factor}][{j}]'
         return names
 
-    def _effectsOf(self, factors: list[str]) -> list[str]:
-        local = self.problem.localDraws()
+    def _effects_of(self, factors: list[str]) -> list[str]:
+        local = self.problem.local_draws()
         names = []
         for factor in factors:
             names += local[factor]
         return names
 
-    def _readSummary(self, file: Path) -> pd.DataFrame:
+    def _read_summary(self, file: Path) -> pd.DataFrame:
         """Returns an R summary indexed by the contract's names."""
         summary = pyreadr.read_r(file)[None]  # a row per variable, as brms named it
-        summary['variable'] = summary['variable'].map(self._contractNames())
+        summary['variable'] = summary['variable'].map(self._contract_names())
         return summary.set_index('variable')
 
     # ---------------------------------------------------------------------------------
@@ -225,8 +225,8 @@ class Handoff:
         """Returns what R reported of a level it ran to its end,
         with each global parameter's R-hat and ESS under the contract's names.
         An R-hat or ESS that R could not compute stays NaN, so the bar fails on it."""
-        summary = self._readSummary(dir / 'summary.rds')  # per global variable R summarized
-        parameters = summary.loc[list(self.problem.globalDraws())]
+        summary = self._read_summary(dir / 'summary.rds')  # per global variable R summarized
+        parameters = summary.loc[list(self.problem.global_draws())]
         chains = pyreadr.read_r(dir / 'chains.rds')[None]  # per chain, over every iteration
         meta = pyreadr.read_r(dir / 'meta.rds')[None]  # the random effects' worst R-hat and ESS
         return {

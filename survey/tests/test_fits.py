@@ -7,18 +7,18 @@ from typing import get_args
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import FIXTURES, mergeShard, parsed, readRows
+from conftest import FIXTURES, merge_shard, parsed, read_rows
 from fits import (
     FIT_COLUMNS,
     FIT_STATISTICS,
     RESPONSE_TYPES,
     Fitter,
-    measureFit,
+    measure_fit,
 )
 from mixedbench.contract import FAMILY
 from mixedbench.frequentist import Family, Fit, Term, fit
 from mixedbench.registry.installed import Preparations
-from mixedbench.registry.row import readCsv, writeCsv
+from mixedbench.registry.row import read_csv, write_csv
 
 
 def intercepts(variances: dict[str, float]) -> tuple[Term, ...]:
@@ -39,14 +39,14 @@ def nested(**components) -> Fit:
 
 
 def test_a_fit_becomes_a_rounded_row_per_factor_beside_its_family(herds, rows):
-    """measureFit rounds the variance partition test_lme4.py checks into a row per factor.
+    """measure_fit rounds the variance partition test_lme4.py checks into a row per factor.
     The contract's family rule names the family, the registry's departure rides beside it."""
     row = parsed(
         rows[0] | {'response': 'sick', 'response_type': 'binary', 'family': 'bernoulli(probit)'}
     )
     fitted = nested(sigma=None, sigma2_distribution=math.pi**2 / 3)
 
-    first, second = measureFit(row, fitted, herds)
+    first, second = measure_fit(row, fitted, herds)
 
     every = {
         'source': 'herds', 'object': 'herds.csv', 'model_index': 1, 'tier': 'D', 'status': 'ok',
@@ -70,7 +70,7 @@ def test_a_fit_becomes_a_rounded_row_per_factor_beside_its_family(herds, rows):
 )  # fmt: skip
 def test_a_fit_without_estimates_keeps_a_blank_row_per_registry_factor(herds, rows, fit):
     """Nothing is skipped: the consumer filters on `status`."""
-    region, herd = measureFit(parsed(rows[0]), fit, herds)
+    region, herd = measure_fit(parsed(rows[0]), fit, herds)
 
     assert (region['factor'], herd['factor']) == ('region', 'herd')
     assert (herd['status'], herd['message'], herd['seconds']) == (
@@ -114,7 +114,7 @@ def test_a_fitted_factor_takes_the_name_of_the_registry_factor_that_groups_alike
     for index, label in relabeled.items():
         table.loc[index, 'herd'] = label
 
-    [record] = measureFit(parsed(rows[0]), single(fitted), table)
+    [record] = measure_fit(parsed(rows[0]), single(fitted), table)
 
     assert record['factor'] == named
 
@@ -128,7 +128,7 @@ def test_a_factor_counts_the_columns_of_every_term_it_has(herds, rows):
 
     fitted = nested(variances={'herd': 1.0}, terms=terms)
 
-    [record] = measureFit(parsed(rows[0]), fitted, herds)
+    [record] = measure_fit(parsed(rows[0]), fitted, herds)
 
     assert (record['factor'], record['q'], record['sigma2']) == ('herd', 2, 1.0)
 
@@ -192,40 +192,40 @@ def test_r2_matches_performance_on_the_same_fit(tmp_path, rows, response_type, f
     })  # fmt: skip
     family = FAMILY[response_type][0]
 
-    [record, _] = measureFit(row, fit(table, formula, family, tmp_path, 60), table)
+    [record, _] = measure_fit(row, fit(table, formula, family, tmp_path, 60), table)
 
     assert record['status'] == 'ok'
     expected = nakagawa(tmp_path, formula, response_type)
     assert (record['r2_marginal'], record['r2_conditional']) == pytest.approx(expected, abs=1e-4)
 
 
-def mergedHerds(
+def merged_herds(
     merger, formula: str, counted: str = '', preparations: tuple[dict, ...] = ()
 ) -> Fitter:
     """A fitter over the scratch registry of the herds rows, the gaussian one's formula replaced:
     it fits that row and not the binomial one, unless `counted` names a formula for its cases
     as a count. The registry lists `preparations`."""
-    rows = readRows(FIXTURES / 'registry_herds.csv')
+    rows = read_rows(FIXTURES / 'registry_herds.csv')
     rows[0]['formula'] = formula
     if counted:
         rows[1] |= {'response_type': 'count', 'trials': '', 'formula': counted}
     shard = merger.survey / 'shards' / 'registry_fits.csv'
-    writeCsv(pd.DataFrame(rows), shard)
-    mergeShard(merger, shard)
+    write_csv(pd.DataFrame(rows), shard)
+    merge_shard(merger, shard)
     listed = pd.DataFrame(list(preparations), columns=Preparations.COLUMNS)
-    writeCsv(listed, merger.registry / 'fits_preparation.csv')
+    write_csv(listed, merger.registry / 'fits_preparation.csv')
     return Fitter(merger.registry, merger.loader, merger.survey / 'fits')
 
 
 def test_the_pass_collects_a_row_per_factor_of_every_row_it_fits(merger):
     """One run per row with a continuous, binary or count response, its records in a directory
     of its own until the collect writes them into fits.csv in registry order."""
-    fitter = mergedHerds(merger, 'weight by breed, a herd nested in its region')
+    fitter = merged_herds(merger, 'weight by breed, a herd nested in its region')
 
     fitter.run(0)
     fitter.collect()
 
-    fits = readCsv(fitter.root / 'fits.csv')
+    fits = read_csv(fitter.root / 'fits.csv')
     assert list(fits.columns) == list(FIT_COLUMNS)
     assert fits[['model_index', 'factor', 'status', 'family']].values.tolist() == [
         ['1', 'region', 'no_formula', 'gaussian'],
@@ -235,7 +235,7 @@ def test_the_pass_collects_a_row_per_factor_of_every_row_it_fits(merger):
 
 def test_the_collect_refuses_a_row_never_run(merger):
     """Every row the pass fits is accounted for: a missing run is no row to leave out."""
-    fitter = mergedHerds(merger, 'weight by breed, a herd nested in its region')
+    fitter = merged_herds(merger, 'weight by breed, a herd nested in its region')
 
     with pytest.raises(FileNotFoundError):
         fitter.collect()
@@ -246,13 +246,13 @@ def test_a_run_fits_the_rows_loaded_table_by_its_formula_and_family(merger):
     """The herds row's own `(1 | region/herd)` on its 14 loaded rows, beside a count row
     documented in words: the counts stay integers beside the blanks."""
     formula = 'weight ~ breed + feed + (1 | region/herd)'
-    fitter = mergedHerds(merger, formula, counted='cases by breed within herds')
+    fitter = merged_herds(merger, formula, counted='cases by breed within herds')
 
     fitter.run(0)
     fitter.run(1)
     fitter.collect()
 
-    fits = readCsv(fitter.root / 'fits.csv')
+    fits = read_csv(fitter.root / 'fits.csv')
     assert fits[['model_index', 'factor', 'n_obs', 'family', 'q']].values.tolist() == [
         ['1', 'herd', '14', 'gaussian', '1'],
         ['1', 'region', '14', 'gaussian', '1'],
@@ -274,12 +274,12 @@ def test_a_run_fits_the_rows_its_source_fitted(merger):
         'reason': 'the grain and mixed herds, one row per case',
     }
     formula = 'weight ~ feed + (1 | herd)'
-    fitter = mergedHerds(merger, formula, preparations=(preparation,))
+    fitter = merged_herds(merger, formula, preparations=(preparation,))
 
     fitter.run(0)
     fitter.collect()
 
-    fits = readCsv(fitter.root / 'fits.csv')
+    fits = read_csv(fitter.root / 'fits.csv')
     assert fits[['factor', 'n_obs']].values.tolist() == [['herd', '27']]
 
 
@@ -296,4 +296,4 @@ def test_a_preparation_names_a_row_the_pass_fits(merger):
     }
 
     with pytest.raises(ValueError, match='herds/herds.csv/2'):
-        mergedHerds(merger, 'weight ~ feed + (1 | herd)', preparations=(preparation,))
+        merged_herds(merger, 'weight ~ feed + (1 | herd)', preparations=(preparation,))

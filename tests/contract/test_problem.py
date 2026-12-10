@@ -19,7 +19,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from mixedbench import frequentist
-from mixedbench.contract import Dimensions, Prior, Problem, Refused, Scale, codeCovariate
+from mixedbench.contract import Dimensions, Prior, Problem, Refused, Scale, code_covariate
 from mixedbench.registry.row import Row, SlopeTerm
 
 NAN = float('nan')
@@ -44,7 +44,7 @@ ROW = Row(
 )  # fmt: skip
 
 
-def fixtureTable() -> pd.DataFrame:
+def fixture_table() -> pd.DataFrame:
     """Rows 0-11 are kept; row 12 misses `x`, row 13 misses `block`."""
     return pd.DataFrame(
         {
@@ -68,7 +68,7 @@ def fixtureTable() -> pd.DataFrame:
     )
 
 
-def fixtureRow(**overrides) -> Row:
+def fixture_row(**overrides) -> Row:
     return replace(ROW, **overrides)
 
 
@@ -83,7 +83,7 @@ def test_the_design_has_the_coded_columns_in_order_with_the_intercept_first() ->
     k − 1 treatment contrasts against the first level, an interaction the product.
     The table holds no interaction column, since a fitter builds it from its parts, as lme4 and
     brms do (#155)."""
-    problem = Problem.build(fixtureRow(), fixtureTable())
+    problem = Problem.build(fixture_row(), fixture_table())
     assert problem.design == ('Intercept', 'x', 'sex', 'diet[b]', 'diet[c]', 'grade[mid]', 'grade[hi]', 'x:sex')  # fmt: skip
     coded = problem.table[list(problem.design[:-1])]
     assert coded['Intercept'].tolist() == [1.0] * 12
@@ -129,7 +129,7 @@ def test_one_column_codes_into_the_design_columns_its_kind_gives(
     """The flat pass codes a table that has no registry row, so the coding of one column is
     callable alone, its kind by the typing rule. An ordered factor's reference is its first
     level, `lo`, not the first in the alphabet."""
-    columns = codeCovariate(values)
+    columns = code_covariate(values)
     assert {name: column.tolist() for name, column in columns.items()} == coded
 
 
@@ -137,12 +137,12 @@ def test_an_integer_covariate_is_continuous_unless_it_arrives_as_a_categorical()
     """An integer column with few values is one slope, as its source fits it (#108).
     An R factor, or a column the row declares categorical, reaches the contract as a pandas
     categorical (the loader applies `types`) and becomes treatment contrasts."""
-    row = fixtureRow(covariates=('x', 'rating'), interactions=())
-    plain = Problem.build(row, fixtureTable())
+    row = fixture_row(covariates=('x', 'rating'), interactions=())
+    plain = Problem.build(row, fixture_table())
     assert plain.design == ('Intercept', 'x', 'rating')
     assert plain.table['rating'].tolist() == RATING
-    assert plain.scales['full'][0]['rating'] == momentsOf(RATING, pd.Series([True] * 12))
-    factor = fixtureTable().astype({'rating': 'category'})
+    assert plain.scales['full'][0]['rating'] == moments_of(RATING, pd.Series([True] * 12))
+    factor = fixture_table().astype({'rating': 'category'})
     coded = Problem.build(row, factor)
     assert coded.design == ('Intercept', 'x', 'rating[3]', 'rating[5]')
 
@@ -151,8 +151,8 @@ def test_an_undeclared_column_mixing_numbers_and_strings_orders_its_numbers_firs
     """A plain column orders its levels as the loader orders a declared one (#105):
     numbers first, then strings, as a depth column holding `'>1m'` among its numbers."""
     depth = pd.Series([0.7, '>1m', 1] * 4 + [0.7, 1], dtype=object)
-    row = fixtureRow(covariates=('x', 'depth'), interactions=())
-    problem = Problem.build(row, fixtureTable().assign(depth=depth))
+    row = fixture_row(covariates=('x', 'depth'), interactions=())
+    problem = Problem.build(row, fixture_table().assign(depth=depth))
     assert problem.levels['depth'] == (0.7, 1, '>1m')
     assert problem.design == ('Intercept', 'x', 'depth[1]', 'depth[>1m]')
 
@@ -161,7 +161,7 @@ def test_a_grouping_factor_is_integer_coded_with_its_levels_listed() -> None:
     """A factor column holds 0-based codes in the loaded level order and `levels` says which
     level each code is; the composite `block:plot` is built from its parts, its levels the
     pairs present. `levels` lists every recoded column, so the JSON can say `sex` 1 is `m`."""
-    problem = Problem.build(fixtureRow(), fixtureTable())
+    problem = Problem.build(fixture_row(), fixture_table())
     assert problem.factors == ('block', 'block:plot')
     assert problem.table['block'].tolist() == [0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 4, 4]
     assert problem.table['block:plot'].tolist() == [0, 0, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6]
@@ -200,18 +200,18 @@ def test_a_grouping_factor_of_fewer_than_five_levels_becomes_a_categorical_covar
     in the funnel they leave (#160). So `build` fits such a factor's levels as fixed effects
     (Harrison et al. 2018), counted over the kept rows. Its columns follow the row's covariates
     and precede its interactions, as R orders a formula's terms."""
-    row = fixtureRow(
+    row = fixture_row(
         grouping_factors=('block', 'herd', 'block:plot'), covariates=('x', 'sex'),
         types={},
     )  # fmt: skip
-    problem = Problem.build(row, fixtureTable().assign(herd=herd))
+    problem = Problem.build(row, fixture_table().assign(herd=herd))
     assert problem.design == ('Intercept', 'x', 'sex', *design, 'x:sex')
     assert problem.factors == ('block', 'block:plot')
     assert 'sd[herd]' not in problem.parameters
 
 
 @pytest.mark.parametrize(
-    'call', [Problem.build, Problem.countColumns], ids=['build', 'countColumns']
+    'call', [Problem.build, Problem.count_columns], ids=['build', 'count_columns']
 )
 @pytest.mark.parametrize(
     'random_slopes, reason',
@@ -231,8 +231,8 @@ def test_a_factor_of_fewer_than_five_levels_alone_or_with_slopes_is_refused(
     is no mixed model (nlme Wheat2), and a slope varying over fixed levels would be an
     interaction the source did not fit (ARM earnings, weaving df_ALL). So `build` refuses both,
     and counting the columns raises as `build` does."""
-    row = fixtureRow(grouping_factors=('herd',), random_slopes=random_slopes)
-    table = fixtureTable().assign(herd=['u', 'v', 'w'] * 4 + ['u', 'v'])
+    row = fixture_row(grouping_factors=('herd',), random_slopes=random_slopes)
+    table = fixture_table().assign(herd=['u', 'v', 'w'] * 4 + ['u', 'v'])
     with pytest.raises(Refused) as refused:
         call(row, table)
     assert refused.value.reason == reason
@@ -282,8 +282,8 @@ def test_a_design_column_aliased_by_the_columns_before_it_is_dropped_and_recorde
     Z-scored a constant is rounding noise or NaN, and the others leave a ridge the prior fills.
     `build` drops the later column, as lme4 drops the columns of a rank-deficient model matrix,
     and says so."""
-    row = fixtureRow(covariates=(*ROW.covariates, 'width'), interactions=interactions)
-    problem = Problem.build(row, fixtureTable().assign(width=width))
+    row = fixture_row(covariates=(*ROW.covariates, 'width'), interactions=interactions)
+    problem = Problem.build(row, fixture_table().assign(width=width))
     expected = ('Intercept', 'x', 'sex', 'diet[b]', 'diet[c]', 'grade[mid]', 'grade[hi]', *design)  # fmt: skip
     assert problem.design == expected
     assert problem.dropped_columns == dropped
@@ -300,8 +300,8 @@ def test_a_dropped_part_stays_in_the_table_while_a_kept_interaction_needs_it() -
     """`width` sums `x` and `sex`, as Hoogland's AllKin, so the drop removes it, but no earlier
     column spans `diet:width`. lme4 drops `width` and keeps `diet:width` too.
     The table keeps `width`, scaled per fold, so a fitter can build the product (#155)."""
-    row = fixtureRow(covariates=(*ROW.covariates, 'width'), interactions=('diet:width',))
-    problem = Problem.build(row, fixtureTable().assign(width=SUMMED))
+    row = fixture_row(covariates=(*ROW.covariates, 'width'), interactions=('diet:width',))
+    problem = Problem.build(row, fixture_table().assign(width=SUMMED))
     assert problem.design[-2:] == ('diet[b]:width', 'diet[c]:width')
     assert problem.dropped_columns == ('width',)
     assert 'width' not in problem.parameters
@@ -334,18 +334,18 @@ def test_lme4_estimates_the_design_columns_the_contract_keeps(
 ) -> None:
     """The drop rewrites R's pivoted QR, so lme4, which runs it on its model matrix, keeps the
     same columns. The row leaves out the ordered `grade`, which R codes as polynomials."""
-    row = fixtureRow(
+    row = fixture_row(
         covariates=('x', 'sex', 'diet', 'width'), interactions=interactions,
         grouping_factors=('block',), random_slopes=(),
     )  # fmt: skip
-    table = fixtureTable().assign(width=width)
+    table = fixture_table().assign(width=width)
     problem = Problem.build(row, table)
     terms = ' + '.join([*row.covariates, *interactions])
     fitted = frequentist.fit(table, f'y ~ {terms} + (1 | block)', 'gaussian', tmp_path, 60)
-    assert list(fitted.fixed) == [_lme4Name(column) for column in problem.design]
+    assert list(fitted.fixed) == [_lme4_name(column) for column in problem.design]
 
 
-def _lme4Name(column: str) -> str:
+def _lme4_name(column: str) -> str:
     """lme4's name of a design column of the fixture: `sex` is `sexm`, `diet[b]` is `dietb`."""
     if column == 'Intercept':
         return '(Intercept)'
@@ -384,8 +384,8 @@ def test_counting_gives_the_coded_columns_before_the_drop_and_the_complete_rows(
     """A design whose coded columns, with `Intercept`, outnumber its complete rows has no
     condition index, and the drop over so wide a design takes days (openml 41434: 97,619
     columns over 39,948 rows). So the survey counts both before it builds."""
-    row = fixtureRow(**overrides)
-    assert Problem.countColumns(row, fixtureTable().assign(**columns)) == counts
+    row = fixture_row(**overrides)
+    assert Problem.count_columns(row, fixture_table().assign(**columns)) == counts
 
 
 # ==============================================================================================
@@ -396,20 +396,20 @@ def test_counting_gives_the_coded_columns_before_the_drop_and_the_complete_rows(
 def test_the_dropped_share_counts_the_rows_missing_a_model_value() -> None:
     """Two of 14 rows miss a model value (`x`, `block`); a row missing a part of the composite
     factor counts too. Values as loaded are values: the `-1` in `x` is no missing code."""
-    problem = Problem.build(fixtureRow(), fixtureTable())
+    problem = Problem.build(fixture_row(), fixture_table())
     assert problem.dropped_share == 2 / 14
     assert -1.0 in problem.table['x'].tolist()
-    without_plot = fixtureTable().assign(plot=lambda table: table['plot'].mask(table.index == 0))
-    assert Problem.build(fixtureRow(), without_plot).dropped_share == 3 / 14
+    without_plot = fixture_table().assign(plot=lambda table: table['plot'].mask(table.index == 0))
+    assert Problem.build(fixture_row(), without_plot).dropped_share == 3 / 14
 
 
 def test_a_table_with_no_complete_row_is_refused() -> None:
     """A pharmacokinetic event table (nlme Phenobarb, Quinidine) has the dose on dosing rows
     and the response on observation rows, so every row misses a model value: there is no
     problem to state, and `build` says so rather than returning an empty one."""
-    table = fixtureTable().assign(y=NAN)
+    table = fixture_table().assign(y=NAN)
     with pytest.raises(Refused, match='fixture/trial/1: no row has every model value'):
-        Problem.build(fixtureRow(), table)
+        Problem.build(fixture_row(), table)
 
 
 def test_a_covariate_varying_only_over_rows_without_a_response_is_refused() -> None:
@@ -417,8 +417,8 @@ def test_a_covariate_varying_only_over_rows_without_a_response_is_refused() -> N
     so its doses vary only over the dosing rows, which have no response (#131).
     Dropping the constant dose would state a model of another quantity, so `build` refuses it,
     as it refuses nlme's copy."""
-    row = fixtureRow(covariates=(*ROW.covariates, 'dose'))
-    dosed = fixtureTable().assign(y=[NAN, NAN, *Y[2:], 1.0, 2.0], dose=[5.0, 7.0] + [0.0] * 12)
+    row = fixture_row(covariates=(*ROW.covariates, 'dose'))
+    dosed = fixture_table().assign(y=[NAN, NAN, *Y[2:], 1.0, 2.0], dose=[5.0, 7.0] + [0.0] * 12)
     with pytest.raises(Refused, match='fixture/trial/1: dose varies only over rows without a response'):  # fmt: skip
         Problem.build(row, dosed)
 
@@ -445,8 +445,8 @@ def test_the_response_is_coded_by_its_type_and_the_family_follows_the_rule(
     successes as loaded beside the trials column, ordinal its 1-based index in the loaded
     level order (the ratings 1, 3, 5 become 1, 2, 3); the family by ADR 0001's rule."""
     trials = 'games' if response_type == 'binomial' else ''
-    row = fixtureRow(response=response, response_type=response_type, trials=trials)
-    problem = Problem.build(row, fixtureTable())
+    row = fixture_row(response=response, response_type=response_type, trials=trials)
+    problem = Problem.build(row, fixture_table())
     assert problem.response == response
     assert problem.table[response].tolist() == coded
     assert (problem.family, problem.link) == family
@@ -473,17 +473,17 @@ def test_a_categorical_or_censored_row_is_refused_naming_the_reason(
 ) -> None:
     """`build` on such a row refuses it rather than fitting a model of another quantity, and
     the refusal carries the reason the admission script writes to `refused.csv`."""
-    row = fixtureRow(**overrides)
+    row = fixture_row(**overrides)
     with pytest.raises(Refused) as refused:
-        Problem.build(row, fixtureTable())
+        Problem.build(row, fixture_table())
     assert refused.value.reason == reason
 
 
 def test_any_other_documented_family_takes_the_rule_in_suite_1_1() -> None:
     """A negative binomial (and from suite 1.2 on a probit) replaces the rule only later (ADR
     0001); in 1.1 the row is admitted and its family is the rule's."""
-    row = fixtureRow(response='n', response_type='count', family='negbinomial')
-    assert (Problem.build(row, fixtureTable()).family) == 'poisson'
+    row = fixture_row(response='n', response_type='count', family='negbinomial')
+    assert (Problem.build(row, fixture_table()).family) == 'poisson'
 
 
 # ==============================================================================================
@@ -499,7 +499,7 @@ def test_the_prior_record_states_adr_0001s_prior_per_parameter_group_the_problem
     it; a group the problem lacks is absent, since brms refuses a prior on an absent class: a
     Poisson intercept-only model has no `b`, `cor` or `sigma`, an ordinal model no `Intercept`
     (its thresholds take brms's default)."""
-    problem = Problem.build(fixtureRow(), fixtureTable())
+    problem = Problem.build(fixture_row(), fixture_table())
     assert problem.prior == {
         'Intercept': NORMAL,
         'b': NORMAL,
@@ -507,13 +507,13 @@ def test_the_prior_record_states_adr_0001s_prior_per_parameter_group_the_problem
         'cor': Prior('lkj', (1,)),
         'sigma': HALF_T,
     }
-    intercept_only = fixtureRow(
+    intercept_only = fixture_row(
         response='n', response_type='count', covariates=(), interactions=(), random_slopes=()
     )
-    prior = Problem.build(intercept_only, fixtureTable()).prior
+    prior = Problem.build(intercept_only, fixture_table()).prior
     assert prior == {'Intercept': NORMAL, 'sd': HALF_T}
-    ordinal = fixtureRow(response='rating', response_type='ordinal')
-    assert 'Intercept' not in Problem.build(ordinal, fixtureTable()).prior
+    ordinal = fixture_row(response='rating', response_type='ordinal')
+    assert 'Intercept' not in Problem.build(ordinal, fixture_table()).prior
 
 
 def test_the_parameter_names_follow_the_rule_in_brmss_block_order() -> None:
@@ -521,7 +521,7 @@ def test_the_parameter_names_follow_the_rule_in_brmss_block_order() -> None:
     `sd[<factor>]`, `sd[<x>|<factor>]` with `<x>` the coded column, `cor[<factor>]` for
     correlated slopes, then `sigma`; the cor block's elements are the intercept and the
     slope terms in their order, listed so that element (i, j) is defined."""
-    problem = Problem.build(fixtureRow(), fixtureTable())
+    problem = Problem.build(fixture_row(), fixture_table())
     assert problem.parameters == (
         'Intercept', 'x', 'sex', 'diet[b]', 'diet[c]', 'grade[mid]', 'grade[hi]', 'x:sex',
         'sd[block]', 'sd[x|block]', 'cor[block]', 'sd[block:plot]', 'sigma',
@@ -537,8 +537,8 @@ def test_a_slope_on_a_categorical_names_each_contrast_and_an_uncorrelated_one_ha
         SlopeTerm('sex', 'block', correlated=True),
         SlopeTerm('diet', 'block:plot', correlated=False),
     )
-    row = fixtureRow(response='n', response_type='count', random_slopes=slopes)
-    problem = Problem.build(row, fixtureTable())
+    row = fixture_row(response='n', response_type='count', random_slopes=slopes)
+    problem = Problem.build(row, fixture_table())
     assert problem.parameters[8:] == (
         'sd[block]', 'sd[x|block]', 'sd[sex|block]', 'cor[block]',
         'sd[block:plot]', 'sd[diet[b]|block:plot]', 'sd[diet[c]|block:plot]',
@@ -550,7 +550,9 @@ def test_an_ordinal_problem_names_its_thresholds_as_brms_does() -> None:
     """Where the rule is silent the name is brms's at the pinned version: cumulative's k − 1
     thresholds are `Intercept[k]` (brms's `b_Intercept[k]` without the `b_` that `Intercept`
     drops too), and there is no `Intercept`."""
-    problem = Problem.build(fixtureRow(response='rating', response_type='ordinal'), fixtureTable())
+    problem = Problem.build(
+        fixture_row(response='rating', response_type='ordinal'), fixture_table()
+    )
     assert problem.parameters[:3] == ('Intercept[1]', 'Intercept[2]', 'x')
     assert 'Intercept' not in problem.parameters
     assert problem.parameters[-1] == 'sd[block:plot]'
@@ -561,7 +563,7 @@ def test_an_ordinal_problem_names_its_thresholds_as_brms_does() -> None:
 # ==============================================================================================
 
 
-def groupedTable(sizes: list[int], crossed: int = 0) -> pd.DataFrame:
+def grouped_table(sizes: list[int], crossed: int = 0) -> pd.DataFrame:
     """`sizes[i]` rows in group `g{i}` of `g`; with `crossed`, a second factor `h` cycling
     through that many levels; a continuous `x` and `y` that differ on every row."""
     groups = [f'g{i}' for i, size in enumerate(sizes) for _ in range(size)]
@@ -572,9 +574,9 @@ def groupedTable(sizes: list[int], crossed: int = 0) -> pd.DataFrame:
     return table
 
 
-def groupedRow(source: str = 'fixture', crossed: bool = False) -> Row:
+def grouped_row(source: str = 'fixture', crossed: bool = False) -> Row:
     factors = ('g', 'h') if crossed else ('g',)
-    return fixtureRow(
+    return fixture_row(
         source=source, grouping_factors=factors, covariates=('x',), interactions=(),
         random_slopes=(), types={},
     )  # fmt: skip
@@ -587,10 +589,10 @@ def regimes(problem: Problem) -> pd.DataFrame:
 def test_the_splits_are_a_pure_function_of_the_problem_id() -> None:
     """The seed is the first 8 bytes of sha256 of the id (ADR 0001), so a rebuild anywhere
     gives the same folds, and another problem over the same table gets other folds."""
-    table = groupedTable([10] * 20)
-    problem = Problem.build(groupedRow(), table)
-    again = Problem.build(groupedRow(), table)
-    other = Problem.build(groupedRow(source='other'), table)
+    table = grouped_table([10] * 20)
+    problem = Problem.build(grouped_row(), table)
+    again = Problem.build(grouped_row(), table)
+    other = Problem.build(grouped_row(source='other'), table)
     assert regimes(problem).equals(regimes(again))
     assert not regimes(problem)['rows'].equals(regimes(other)['rows'])
     assert not regimes(problem)['groups'].equals(regimes(other)['groups'])
@@ -608,8 +610,8 @@ def test_regime_rows_deals_every_row_but_a_first_per_group_into_five_even_folds(
     So every group of every factor keeps a row that no fold holds (-1), and a single-row group
     keeps its row. With one factor it keeps only that row, and every other row is held out once,
     in one of five folds of even size."""
-    table = groupedTable(sizes, crossed)
-    problem = Problem.build(groupedRow(source, crossed=bool(crossed)), table)
+    table = grouped_table(sizes, crossed)
+    problem = Problem.build(grouped_row(source, crossed=bool(crossed)), table)
     folds = problem.table['rows']
     never = folds == -1
     for factor in problem.factors:
@@ -628,8 +630,8 @@ def test_regime_groups_deals_the_first_factors_groups_whole_into_five_folds(
     """Regime `groups` predicts new groups: each group of the first factor is held out once,
     with all its rows, in one of five folds that differ by at most one group.
     A factor has at least five groups, so a fold leaves at least four seen."""
-    table = groupedTable(sizes)
-    problem = Problem.build(groupedRow(source), table)
+    table = grouped_table(sizes)
+    problem = Problem.build(grouped_row(source), table)
     folds_per_group = problem.table.groupby('g')['groups'].nunique()
     assert (folds_per_group == 1).all()
     groups_per_fold = problem.table.groupby('g')['groups'].first().value_counts()
@@ -640,8 +642,8 @@ def test_regime_groups_deals_the_first_factors_groups_whole_into_five_folds(
 def test_regime_groups_deals_the_first_factor_left_after_the_conversion() -> None:
     """A first factor of fewer than five levels becomes a covariate, as nlme Gun's `Physique`,
     so regime `groups` holds out the groups of the next factor."""
-    row = fixtureRow(grouping_factors=('herd', 'block', 'block:plot'))
-    problem = Problem.build(row, fixtureTable().assign(herd=['u', 'v', 'w'] * 4 + ['u', 'v']))
+    row = fixture_row(grouping_factors=('herd', 'block', 'block:plot'))
+    problem = Problem.build(row, fixture_table().assign(herd=['u', 'v', 'w'] * 4 + ['u', 'v']))
     assert problem.factors == ('block', 'block:plot')
     assert (problem.table.groupby('block')['groups'].nunique() == 1).all()
     assert problem.table['groups'].nunique() == 5
@@ -652,17 +654,17 @@ def test_regime_groups_deals_the_first_factor_left_after_the_conversion() -> Non
 # ==============================================================================================
 
 
-def momentsOf(values: list[float], seen: pd.Series) -> Scale:
+def moments_of(values: list[float], seen: pd.Series) -> Scale:
     kept = np.asarray(values)[seen.to_numpy()]
     return Scale(mean=float(np.mean(kept)), sd=float(np.std(kept, ddof=1)))
 
 
-def foldMoments(problem: Problem, regime: str, folds: int) -> tuple[dict[str, Scale], ...]:
+def fold_moments(problem: Problem, regime: str, folds: int) -> tuple[dict[str, Scale], ...]:
     """The moments of `x` and `y` over the rows each fold's fit sees."""
     moments = []
     for fold in range(folds):
         seen = problem.table[regime] != fold
-        moments.append({'x': momentsOf(X, seen), 'y': momentsOf(Y, seen)})
+        moments.append({'x': moments_of(X, seen), 'y': moments_of(Y, seen)})
     return tuple(moments)
 
 
@@ -671,16 +673,16 @@ def test_each_fold_scales_the_continuous_columns_by_the_rows_its_fit_sees() -> N
     moments, and each fold of a split regime holds its seen rows' (sample SD, as R's `scale`),
     for the continuous covariate `x` and the continuous response `y` only. The fixture's five
     holdable rows fill five folds, and its five blocks fill five. The table stays in raw units."""
-    problem = Problem.build(fixtureRow(), fixtureTable())
+    problem = Problem.build(fixture_row(), fixture_table())
     every_row = pd.Series([True] * 12)
     assert problem.scales == {
-        'full': ({'x': momentsOf(X, every_row), 'y': momentsOf(Y, every_row)},),
-        'rows': foldMoments(problem, 'rows', 5),
-        'groups': foldMoments(problem, 'groups', 5),
+        'full': ({'x': moments_of(X, every_row), 'y': moments_of(Y, every_row)},),
+        'rows': fold_moments(problem, 'rows', 5),
+        'groups': fold_moments(problem, 'groups', 5),
     }
     assert problem.table['x'].tolist() == X
     assert problem.table['y'].tolist() == Y
-    count = Problem.build(fixtureRow(response='n', response_type='count'), fixtureTable())
+    count = Problem.build(fixture_row(response='n', response_type='count'), fixture_table())
     assert set(count.scales['full'][0]) == {'x'}
 
 
@@ -688,13 +690,13 @@ def test_a_level_present_only_in_held_rows_leaves_an_all_zero_column_in_that_fol
     """The coding is the full table's (ADR 0001, amended 2026-10-09): `kind` gives each group
     its own level beside a shared reference, so the group fold 0 holds has a level no seen row
     has, and its contrast column stays in the design, all zero over the seen rows, not dropped."""
-    table = groupedTable([4] * 5)
+    table = grouped_table([4] * 5)
     kinds = []
     for group in range(5):
         kinds += ['base', f'k{group}', f'k{group}', f'k{group}']
     levels = ['base', 'k0', 'k1', 'k2', 'k3', 'k4']
     table['kind'] = pd.Categorical(kinds, categories=levels)
-    row = replace(groupedRow(), covariates=('x', 'kind'), types={'kind': 'categorical'})
+    row = replace(grouped_row(), covariates=('x', 'kind'), types={'kind': 'categorical'})
     problem = Problem.build(row, table)
     seen = problem.table['groups'] != 0
     [held_level] = set(table.loc[~seen, 'kind']) - {'base'}
@@ -715,7 +717,7 @@ def test_each_continuous_column_of_a_standardized_table_has_mean_0_and_sd_1(
 ) -> None:
     """References and scores are stated on the standardized scale.
     Each fold z-scores `x` and `y` over the rows its fit sees."""
-    problem = Problem.build(groupedRow(source), groupedTable(sizes))
+    problem = Problem.build(grouped_row(source), grouped_table(sizes))
     for regime, folds in problem.scales.items():
         for fold in range(len(folds)):
             table = problem.standardized(regime, fold)
@@ -727,7 +729,7 @@ def test_each_continuous_column_of_a_standardized_table_has_mean_0_and_sd_1(
 def test_an_interaction_is_the_product_of_its_standardized_parts() -> None:
     """`x:sex` is the z-scored `x` times the 0/1 `sex`.
     Z-scoring the raw product would give another column."""
-    problem = Problem.build(fixtureRow(), fixtureTable())
+    problem = Problem.build(fixture_row(), fixture_table())
     table = problem.standardized()
     assert table['x:sex'].to_numpy() == pytest.approx(Z * np.array(SEX))
     assert table['sex'].tolist() == SEX
@@ -736,9 +738,9 @@ def test_an_interaction_is_the_product_of_its_standardized_parts() -> None:
 def test_an_interaction_with_a_level_holding_a_colon_finds_its_parts() -> None:
     """A level may contain `:`, as a time does.
     So `diet[b:c]:x` is `diet[b:c]` times `x`, and a split on `:` would name no column."""
-    table = fixtureTable()
+    table = fixture_table()
     table['diet'] = table['diet'].cat.rename_categories({'b': 'b:c'})
-    row = fixtureRow(interactions=('diet:x',))
+    row = fixture_row(interactions=('diet:x',))
     problem = Problem.build(row, table)
     standardized = problem.standardized()
     assert problem.design[-2:] == ('diet[b:c]:x', 'diet[c]:x')
@@ -747,8 +749,8 @@ def test_an_interaction_with_a_level_holding_a_colon_finds_its_parts() -> None:
 
 def test_a_three_way_interaction_is_the_product_of_its_three_standardized_parts() -> None:
     """Some candidates carry a three-way term (`MASS/npk/1`), so a name holds more than two parts."""
-    row = fixtureRow(interactions=('x:sex:diet',))
-    standardized = Problem.build(row, fixtureTable()).standardized()
+    row = fixture_row(interactions=('x:sex:diet',))
+    standardized = Problem.build(row, fixture_table()).standardized()
     expected = Z * np.array(SEX) * np.array([0, 1, 0] * 4)
     assert standardized['x:sex:diet[b]'].to_numpy() == pytest.approx(expected)
 
@@ -766,9 +768,9 @@ SLOPES = (
 def test_the_global_draws_expand_each_cor_block_to_its_pairs_in_brmss_order() -> None:
     """A draw file has one column per scalar.
     So `cor[block]` over (Intercept, x, sex) becomes three pairs, in brms's order (#63)."""
-    row = fixtureRow(response='n', response_type='count', random_slopes=SLOPES)
-    problem = Problem.build(row, fixtureTable())
-    assert problem.globalDraws() == (
+    row = fixture_row(response='n', response_type='count', random_slopes=SLOPES)
+    problem = Problem.build(row, fixture_table())
+    assert problem.global_draws() == (
         'Intercept', 'x', 'sex', 'diet[b]', 'diet[c]', 'grade[mid]', 'grade[hi]', 'x:sex',
         'sd[block]', 'sd[x|block]', 'sd[sex|block]',
         'cor[block][Intercept,x]', 'cor[block][Intercept,sex]', 'cor[block][x,sex]',
@@ -779,9 +781,9 @@ def test_the_global_draws_expand_each_cor_block_to_its_pairs_in_brmss_order() ->
 def test_the_local_draws_name_each_group_by_its_code_in_the_table() -> None:
     """Random effects are named like their `sd`, with the group's code.
     So a group's draws join its rows through the factor column of the standardized table."""
-    row = fixtureRow(response='n', response_type='count', random_slopes=SLOPES)
-    problem = Problem.build(row, fixtureTable())
-    local = problem.localDraws()
+    row = fixture_row(response='n', response_type='count', random_slopes=SLOPES)
+    problem = Problem.build(row, fixture_table())
+    local = problem.local_draws()
     assert local['block'] == (
         *[f'r[block][{j}]' for j in range(5)],
         *[f'r[x|block][{j}]' for j in range(5)],
@@ -807,8 +809,8 @@ def test_a_factors_slopes_follow_its_sd_parameters_not_the_design() -> None:
         SlopeTerm('x', 'block', correlated=False),
         SlopeTerm('diet', 'block:plot', correlated=False),
     )
-    row = fixtureRow(response='n', response_type='count', random_slopes=slopes)
-    problem = Problem.build(row, fixtureTable())
+    row = fixture_row(response='n', response_type='count', random_slopes=slopes)
+    problem = Problem.build(row, fixture_table())
     assert problem.slopes('block') == ('sex', 'x')
     assert problem.slopes('block:plot') == ('diet[b]', 'diet[c]')
 
@@ -852,6 +854,6 @@ def test_a_problem_measures_its_dimensions_after_the_drop_and_the_five_level_rul
     """The candidate list's axes (#193) describe the problem a user loads.
     That is the kept rows and the factors left after the five-level rule, not the registry
     row's table, which `dimensions.csv` measures."""
-    row = fixtureRow(**overrides)
-    problem = Problem.build(row, fixtureTable().assign(**columns))
-    assert problem.measureDimensions() == dimensions
+    row = fixture_row(**overrides)
+    problem = Problem.build(row, fixture_table().assign(**columns))
+    assert problem.measure_dimensions() == dimensions

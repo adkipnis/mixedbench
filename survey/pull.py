@@ -24,9 +24,9 @@ from pathlib import Path
 import pandas as pd
 from help import HelpPage
 from mixedbench.datasets import DataObject, Loader
-from mixedbench.registry.row import readCsv, writeCsv
+from mixedbench.registry.row import read_csv, write_csv
 from schema import CANDIDATE_COLUMNS, EXCLUDED, SCREENS, TIERS
-from sources import readFrame
+from sources import read_frame
 
 HERE = Path(__file__).parent
 MIN_ROWS = 3  # two groups, one of them with two observations
@@ -49,13 +49,13 @@ class Puller:
         self.registry, self.survey = Path(registry), Path(survey)
         self.loader = loader or Loader(self.registry / 'cache')
         self.help = HelpPage(self.loader)
-        self.frame = readFrame(self.registry)
+        self.frame = read_frame(self.registry)
         self.tiers = tiers
         self.labels = [label for label in self.frame.labels if self.frame.tiers[label] in tiers]
         self.rows: list[dict] = []
-        self.depositPages: dict[str, Path] = {}  # Tier D label -> the page of its deposit
+        self.deposit_pages: dict[str, Path] = {}  # Tier D label -> the page of its deposit
         if 'D' in tiers:
-            self.depositPages = self._depositPages(self.registry, self.survey)
+            self.deposit_pages = self._deposit_pages(self.registry, self.survey)
 
     def enumerate(self) -> None:
         """One row per data object of every source of the pulled tiers, in frame order,
@@ -71,7 +71,7 @@ class Puller:
                     row['capped'] = 'yes'
             self.rows.extend(rows)
 
-    def copyHelp(self) -> None:
+    def copy_help(self) -> None:
         """One page per object to read, and per object stopped at `no repeated column`, which
         the flat sample reads for its response.
         A source's folder is rewritten, so a changed cap or frame leaves no stale page behind."""
@@ -84,11 +84,11 @@ class Puller:
             file = self.registry / 'help' / row['source'] / f'{row["object"]}.txt'
             file.parent.mkdir(parents=True, exist_ok=True)
             page = self.help.page(source, row['object'])
-            if row['source'] in self.depositPages:  # one page per deposit, read once per deposit
-                deposit = self.depositPages[row['source']].relative_to(self.registry.parent)
+            if row['source'] in self.deposit_pages:  # one page per deposit, read once per deposit
+                deposit = self.deposit_pages[row['source']].relative_to(self.registry.parent)
                 page = f'# deposit page: {deposit}\n\n{page}'
             table = self.loader.load(source, row['object'])
-            file.write_text(f'{page}\n\n{self._firstRows(table)}\n')
+            file.write_text(f'{page}\n\n{self._first_rows(table)}\n')
 
     def flush(self) -> None:
         """`candidates.csv` whole, and the screened-out objects as an exclusion shard; the rows
@@ -96,11 +96,11 @@ class Puller:
         rows = self._kept() + self.rows
         rows.sort(key=lambda row: self.frame.rank((row['source'], row['object'])))
         candidates = pd.DataFrame(rows, columns=CANDIDATE_COLUMNS)
-        writeCsv(candidates, self.survey / 'candidates.csv')
+        write_csv(candidates, self.survey / 'candidates.csv')
         excluded = [self._exclusion(row) for row in rows if row['screen'] != 'pass']
         (self.survey / 'shards').mkdir(exist_ok=True)
         shard = self.survey / 'shards' / 'excluded_prescreen.csv'
-        writeCsv(pd.DataFrame(excluded, columns=EXCLUDED.agentColumns), shard)
+        write_csv(pd.DataFrame(excluded, columns=EXCLUDED.agent_columns), shard)
 
     @staticmethod
     def screen(table: pd.DataFrame | None) -> str:
@@ -113,12 +113,12 @@ class Puller:
         if table.shape[1] < MIN_COLS:
             return 'one column'
         for column in table.columns:
-            if Puller.canGroup(table[column]):
+            if Puller.can_group(table[column]):
                 return 'pass'
         return 'no repeated column'
 
     @staticmethod
-    def canGroup(values: pd.Series) -> bool:
+    def can_group(values: pd.Series) -> bool:
         """Whether a column's values could index groups: not fractional (R stores integer codes
         as doubles), two or more distinct values, and some value repeated."""
         if pd.api.types.is_float_dtype(values):
@@ -133,14 +133,14 @@ class Puller:
     # ---------------------------------------------------------------------------------
 
     @staticmethod
-    def _depositPages(registry: Path, survey: Path) -> dict[str, Path]:
+    def _deposit_pages(registry: Path, survey: Path) -> dict[str, Path]:
         """Tier D label -> the page of its deposit, as the archived `resolve.py` (tag
         `survey-archive`) named it; none before the listing ran."""
         pages = {}
         file = survey / 'deposit_files.csv'
         if not file.exists():
             return pages
-        files = readCsv(file)
+        files = read_csv(file)
         rows = files[files['label'] != ''].to_dict('records')
         for row in rows:
             deposit = row['deposit'].split('.')[-1].replace('/', '_')
@@ -154,7 +154,7 @@ class Puller:
         counts = {'n_numeric': '', 'n_categorical': '', 'n_string': '', 'n_other': ''}
         if obj.n_rows is not None:
             table = self.loader.load(source, obj.name)
-            counts = self._countDtypes(table)
+            counts = self._count_dtypes(table)
         return {
             'tier': self.frame.tiers[label],
             'source': label,
@@ -169,7 +169,7 @@ class Puller:
         }
 
     @staticmethod
-    def _countDtypes(table: pd.DataFrame) -> dict[str, int]:
+    def _count_dtypes(table: pd.DataFrame) -> dict[str, int]:
         counts = {'n_numeric': 0, 'n_categorical': 0, 'n_string': 0, 'n_other': 0}
         for dtype in table.dtypes:
             if isinstance(dtype, pd.CategoricalDtype):
@@ -185,7 +185,7 @@ class Puller:
         return counts
 
     @staticmethod
-    def _firstRows(table: pd.DataFrame) -> str:
+    def _first_rows(table: pd.DataFrame) -> str:
         """What the read prompt promises next to the documentation: the dtypes and the first
         rows, so that an agent sees the columns as loaded and runs nothing."""
         shown = table.iloc[:, :HEAD_COLUMNS]
@@ -206,7 +206,7 @@ class Puller:
         file = self.survey / 'candidates.csv'
         if not file.exists():
             return []
-        rows = readCsv(file)
+        rows = read_csv(file)
         return rows[~rows['tier'].isin(self.tiers)].to_dict('records')
 
     @staticmethod
@@ -233,5 +233,5 @@ if __name__ == '__main__':
     # fmt: on
     puller = Puller(args.registry, args.survey, tiers=tuple(args.tiers))
     puller.enumerate()
-    puller.copyHelp()
+    puller.copy_help()
     puller.flush()

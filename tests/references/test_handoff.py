@@ -18,18 +18,18 @@ from mixedbench.registry.row import SlopeTerm
 
 from .conftest import (
     ROW,
-    binomialTrials,
-    droppedPart,
-    fixtureProblem,
-    gaussianSlopes,
-    manyGroups,
-    nestedProblem,
-    ordinalProblem,
-    squaredCovariate,
+    binomial_trials,
+    dropped_part,
+    fixture_problem,
+    gaussian_slopes,
+    many_groups,
+    nested_problem,
+    ordinal_problem,
+    squared_covariate,
 )
 
 
-def writtenModel(problem: Problem, dir: Path, settings: dict = LEVELS[0]) -> dict:
+def written_model(problem: Problem, dir: Path, settings: dict = LEVELS[0]) -> dict:
     """`input.json` as `Handoff.write` leaves it for R."""
     Handoff(problem).write(dir, settings)
     return json.loads((dir / 'input.json').read_text())
@@ -48,7 +48,7 @@ def test_the_table_reaches_r_standardized_under_aliases_without_the_intercept(
     A group's value is its code, so brms's label names the code.
     The CSV round-trips every float."""
     row = replace(ROW, interactions=('x:sex',), formula='y ~ x * sex + (1 | block)')
-    problem = fixtureProblem(row)
+    problem = fixture_problem(row)
     Handoff(problem).write(tmp_path, LEVELS[0])
     table = pd.read_csv(tmp_path / 'table.csv')
     aliases = {'y': 'y', 'x1': 'x', 'x2': 'sex', 'g1': 'block'}
@@ -60,7 +60,7 @@ def test_the_table_reaches_r_standardized_under_aliases_without_the_intercept(
 
 def test_the_model_reaches_r_as_formula_family_prior_settings_and_seed(tmp_path: Path) -> None:
     """The seed is the first 4 bytes of sha256 of `fixture/trial/1`, modulo 2³¹."""
-    assert writtenModel(fixtureProblem(), tmp_path) == {
+    assert written_model(fixture_problem(), tmp_path) == {
         'formula': 'y ~ x1 + x2 + (1 | g1)',
         'family': 'gaussian',
         'link': 'identity',
@@ -83,14 +83,14 @@ def test_an_interaction_reaches_r_as_its_parts_aliases_a_dropped_part_only_insid
     The contract dropped `w`, so `w` stands only inside the product, as lme4 keeps it.
     R lists a term's variables in the order they first appear in the formula, so the term is
     written as R labels it: `c` (`x4`) stands alone before `w` (`x3`)."""
-    model = writtenModel(droppedPart(), tmp_path)
+    model = written_model(dropped_part(), tmp_path)
     assert model['formula'] == 'y ~ x1 + x2 + x4 + x4:x3 + (1 | g1)'
     assert list(pd.read_csv(tmp_path / 'table.csv').columns) == ['y', 'x1', 'x2', 'x3', 'x4', 'g1']
 
 
 def test_an_interaction_with_a_repeated_part_reaches_r_as_its_product(tmp_path: Path) -> None:
     """R collapses the term `x1:x1` to `x1`, so brms would fit no square (#190)."""
-    model = writtenModel(squaredCovariate(), tmp_path)
+    model = written_model(squared_covariate(), tmp_path)
     assert model['formula'] == 'y ~ x1 + x2 + I(x1*x1) + (1 | g1)'
 
 
@@ -105,7 +105,7 @@ def test_each_level_of_the_ladder_reaches_r_with_its_settings_and_the_same_seed(
     settings = {}
     seeds = set()
     for level, ladder in LEVELS.items():
-        model = writtenModel(fixtureProblem(), tmp_path, ladder)
+        model = written_model(fixture_problem(), tmp_path, ladder)
         settings[level] = model['settings']
         seeds.add(model['seed'])
     level_2 = {
@@ -147,7 +147,7 @@ def test_each_level_of_the_ladder_reaches_r_with_its_settings_and_the_same_seed(
 
 def test_a_binomial_response_reaches_r_with_its_trials(tmp_path: Path) -> None:
     """brms reads a binomial's trials from the formula, `y | trials(n)`, with `n` aliased."""
-    handoff = Handoff(binomialTrials())
+    handoff = Handoff(binomial_trials())
     handoff.write(tmp_path, LEVELS[0])
     model = json.loads((tmp_path / 'input.json').read_text())
     table = pd.read_csv(tmp_path / 'table.csv')
@@ -160,7 +160,7 @@ def test_a_1_stands_only_where_no_covariate_or_slope_does(tmp_path: Path) -> Non
     """brms implies both intercepts, as in `y ~ x + (x | g)`.
     So the formula writes a `1` only for a model without covariates or a factor without slopes."""
     row = replace(ROW, covariates=(), formula='y ~ 1 + (1 | block)')
-    model = writtenModel(fixtureProblem(row), tmp_path)
+    model = written_model(fixture_problem(row), tmp_path)
     assert model['formula'] == 'y ~ 1 + (1 | g1)'
 
 
@@ -178,13 +178,13 @@ def test_a_slope_on_a_categorical_covariate_takes_all_its_contrast_columns(
             random_slopes=(SlopeTerm.parse(f'diet{bars}block'),),
             formula=f'y ~ diet + (1 + diet {bars} block)',
         )
-        model = writtenModel(Problem.build(row, table), tmp_path)
+        model = written_model(Problem.build(row, table), tmp_path)
         assert model['formula'] == f'y ~ x1 + x2 + {term}'
 
 
 def test_an_ordinal_models_thresholds_take_brms_default_prior(tmp_path: Path) -> None:
     """The contract states no threshold prior, so no `Intercept` class reaches brms."""
-    model = writtenModel(ordinalProblem(), tmp_path)
+    model = written_model(ordinal_problem(), tmp_path)
     assert model['formula'] == 'y ~ x1 + (1 | g1)'
     assert (model['family'], model['link']) == ('cumulative', 'logit')
     assert list(model['prior']) == ['b', 'sd']
@@ -195,7 +195,7 @@ def test_r_summarizes_the_random_effects_of_a_factor_above_1000_groups(tmp_path:
     So R keeps per-effect summaries of such a factor instead.
     1,000 groups still keep their draws."""
     for groups, summarized in ((1000, []), (1001, ['g1'])):
-        model = writtenModel(manyGroups(groups), tmp_path)
+        model = written_model(many_groups(groups), tmp_path)
         assert model['summarized'] == summarized
 
 
@@ -206,7 +206,7 @@ def test_r_summarizes_the_random_effects_of_a_factor_above_1000_groups(tmp_path:
 FIXTURES = Path(__file__).parent / 'fixtures'
 
 
-def rawDraws(fixture: str) -> pd.DataFrame:
+def raw_draws(fixture: str) -> pd.DataFrame:
     """`draws.rds` of a recorded fixture, as brms named it."""
     return pyreadr.read_r(FIXTURES / fixture / 'draws.rds')[None]
 
@@ -214,8 +214,8 @@ def rawDraws(fixture: str) -> pd.DataFrame:
 def test_brms_draws_read_back_under_the_contracts_global_names_in_order() -> None:
     """Renamed by brms's label, never by position: `sd_g2__Intercept` is the composite's `sd`.
     `chain` and `draw` count from 0, `draw` within its chain."""
-    draws = Handoff(nestedProblem()).read(FIXTURES / 'nested')['globals']
-    raw = rawDraws('nested')
+    draws = Handoff(nested_problem()).read(FIXTURES / 'nested')['globals']
+    raw = raw_draws('nested')
     assert list(draws.columns) == [
         'chain',
         'draw',
@@ -235,9 +235,9 @@ def test_brms_draws_read_back_under_the_contracts_global_names_in_order() -> Non
 def test_slopes_and_correlation_pairs_read_back_by_brms_label() -> None:
     """brms orders `school`'s six pairs column by column, the contract row by row.
     So `cor[school][Intercept,age]` is read from `cor_g1__Intercept__x3`, brms's fourth pair."""
-    problem = gaussianSlopes(correlated=True)
+    problem = gaussian_slopes(correlated=True)
     draws = Handoff(problem).read(FIXTURES / 'gaussian_correlated')['globals']
-    raw = rawDraws('gaussian_correlated')
+    raw = raw_draws('gaussian_correlated')
     assert list(draws.columns) == [
         'chain',
         'draw',
@@ -265,24 +265,24 @@ def test_slopes_and_correlation_pairs_read_back_by_brms_label() -> None:
 def test_an_interaction_reads_back_by_the_label_r_gives_its_term() -> None:
     """`c` (`x4`) stands alone in the formula before `w` (`x3`) appears, so R labels `w:c`'s term
     `x4:x3` and brms's draw is `b_x4:x3` (#155). Recorded by `run.R` from `Handoff.write` of
-    `droppedPart()`, at 100 warmup and 10 draws per chain."""
-    draws = Handoff(droppedPart()).read(FIXTURES / 'dropped_part')['globals']
+    `dropped_part()`, at 100 warmup and 10 draws per chain."""
+    draws = Handoff(dropped_part()).read(FIXTURES / 'dropped_part')['globals']
     assert list(draws.columns) == ['chain', 'draw', 'Intercept', 'x', 'sex', 'c', 'w:c', 'sd[block]', 'sigma']  # fmt: skip
-    assert draws['w:c'].tolist() == rawDraws('dropped_part')['b_x4:x3'].tolist()
+    assert draws['w:c'].tolist() == raw_draws('dropped_part')['b_x4:x3'].tolist()
 
 
 def test_an_interaction_with_a_repeated_part_reads_back_by_its_brms_label() -> None:
     """brms labels the term `I(x1*x1)` as `b_Ix1MUx1` (#190). Recorded by `run.R` from
-    `Handoff.write` of `squaredCovariate()`, at 100 warmup and 10 draws per chain."""
-    draws = Handoff(squaredCovariate()).read(FIXTURES / 'squared')['globals']
-    assert draws['x:x'].tolist() == rawDraws('squared')['b_Ix1MUx1'].tolist()
+    `Handoff.write` of `squared_covariate()`, at 100 warmup and 10 draws per chain."""
+    draws = Handoff(squared_covariate()).read(FIXTURES / 'squared')['globals']
+    assert draws['x:x'].tolist() == raw_draws('squared')['b_Ix1MUx1'].tolist()
 
 
 def test_ordinal_thresholds_read_back_as_intercept_k() -> None:
     """brms names a threshold `b_Intercept[k]`.
     The contract drops the `b_`, as for every fixed effect.
     The thresholds lead the global draws in `k`'s order."""
-    draws = Handoff(ordinalProblem()).read(FIXTURES / 'ordinal')['globals']
+    draws = Handoff(ordinal_problem()).read(FIXTURES / 'ordinal')['globals']
     assert list(draws.columns) == [
         'chain',
         'draw',
@@ -292,14 +292,14 @@ def test_ordinal_thresholds_read_back_as_intercept_k() -> None:
         'x',
         'sd[judge]',
     ]
-    assert draws['Intercept[2]'].tolist() == rawDraws('ordinal')['b_Intercept[2]'].tolist()
+    assert draws['Intercept[2]'].tolist() == raw_draws('ordinal')['b_Intercept[2]'].tolist()
 
 
 def test_random_effects_read_back_by_brms_label_in_factor_slope_and_group_order() -> None:
     """`r_g1[7,x3]` is the `age` slope of school 7.
     A factor of at most 1,000 groups keeps its full draws.
     So `locals` holds every factor, and no summary is written."""
-    files = Handoff(gaussianSlopes(correlated=True)).read(FIXTURES / 'gaussian_correlated')
+    files = Handoff(gaussian_slopes(correlated=True)).read(FIXTURES / 'gaussian_correlated')
     effects = ['school', 'dose|school', 'sex|school', 'age|school']
     assert list(files) == ['globals', 'locals']
     assert list(files['locals'].columns) == [
@@ -307,28 +307,28 @@ def test_random_effects_read_back_by_brms_label_in_factor_slope_and_group_order(
         'draw',
         *[f'r[{effect}][{j}]' for effect in effects for j in range(12)],
     ]
-    raw = rawDraws('gaussian_correlated')
+    raw = raw_draws('gaussian_correlated')
     assert files['locals']['r[age|school][7]'].tolist() == raw['r_g1[7,x3]'].tolist()
     assert files['locals']['chain'].tolist() == files['globals']['chain'].tolist()
 
 
 def test_the_random_effects_of_nested_factors_follow_factor_order() -> None:
     """The composite `block:plot` is aliased `g2`, so `r_g2[10,Intercept]` is its group 10."""
-    draws = Handoff(nestedProblem()).read(FIXTURES / 'nested')['locals']
+    draws = Handoff(nested_problem()).read(FIXTURES / 'nested')['locals']
     assert list(draws.columns) == [
         'chain',
         'draw',
         *[f'r[block][{j}]' for j in range(6)],
         *[f'r[block:plot][{j}]' for j in range(18)],
     ]
-    assert draws['r[block:plot][10]'].tolist() == rawDraws('nested')['r_g2[10,Intercept]'].tolist()
+    assert draws['r[block:plot][10]'].tolist() == raw_draws('nested')['r_g2[10,Intercept]'].tolist()
 
 
 def test_a_factor_above_1000_groups_reads_back_as_summaries_without_draws() -> None:
-    """Recorded by `run.R` from `Handoff.write` of `manyGroups()`,
+    """Recorded by `run.R` from `Handoff.write` of `many_groups()`,
     at 100 warmup and 10 draws per chain.
     `subject`'s 1,001 groups reach Python as summaries only, so there is no `locals` file."""
-    files = Handoff(manyGroups()).read(FIXTURES / 'many_groups')
+    files = Handoff(many_groups()).read(FIXTURES / 'many_groups')
     raw = pyreadr.read_r(FIXTURES / 'many_groups' / 'locals_summary.rds')[None]
     summary = files['locals_summary']
     assert list(files) == ['globals', 'locals_summary']
@@ -350,7 +350,7 @@ SUMMARY = pd.DataFrame({
 })  # fmt: skip
 
 
-def recordedDiagnostics(dir: Path, summary: pd.DataFrame, problem: Problem | None = None) -> dict:
+def recorded_diagnostics(dir: Path, summary: pd.DataFrame, problem: Problem | None = None) -> dict:
     """`Handoff.diagnostics` of the fixture problem, or of `problem`, from files written as
     run.R writes them."""
     pyreadr.write_rds(dir / 'summary.rds', summary)
@@ -359,7 +359,7 @@ def recordedDiagnostics(dir: Path, summary: pd.DataFrame, problem: Problem | Non
         {'rhat_locals': [1.003], 'ess_bulk_locals': [450.0], 'ess_tail_locals': [520.0]}
     )
     pyreadr.write_rds(dir / 'meta.rds', meta)
-    return Handoff(problem or fixtureProblem()).diagnostics(dir)
+    return Handoff(problem or fixture_problem()).diagnostics(dir)
 
 
 def picked(diagnostics: dict, keys: tuple[str, ...]) -> dict:
@@ -377,7 +377,7 @@ def test_diagnostics_read_back_as_the_worst_over_parameters_with_nan_kept(tmp_pa
         'rhat': [1.001, nan, 1.0, 1.002, 1.0], 'ess_bulk': [900.0, 500.0, 1000.0, 700.0, 1200.0],
         'ess_tail': [800.0, 600.0, 1000.0, nan, 1100.0],
     })  # fmt: skip
-    diagnostics = recordedDiagnostics(tmp_path, summary)
+    diagnostics = recorded_diagnostics(tmp_path, summary)
     assert np.isnan(diagnostics['rhat'])
     assert np.isnan(diagnostics['ess_tail'])
     keys = (
@@ -401,7 +401,7 @@ def test_diagnostics_name_each_global_parameters_rhat_and_ess_by_the_contract(
     """A run that ends at the bar keeps no draws, so its record names the slowest parameters.
     Renamed by brms's label, never by position: `SUMMARY` lists them in reverse,
     and they come back in the contract's order."""
-    parameters = recordedDiagnostics(tmp_path, SUMMARY)['by_parameter']
+    parameters = recorded_diagnostics(tmp_path, SUMMARY)['by_parameter']
     assert list(parameters) == ['Intercept', 'x', 'sex', 'sd[block]', 'sigma']
     assert parameters == {
         'Intercept': {'rhat': 1.003, 'ess_bulk': 700.0, 'ess_tail': 750.0},
@@ -418,7 +418,7 @@ def test_diagnostics_name_an_interaction_with_a_repeated_part_by_the_contract(
     """A reference run of `age:age` raised here before writing its record (#190).
     `summary.rds` is recorded with `squared/draws.rds`."""
     summary = pyreadr.read_r(FIXTURES / 'squared' / 'summary.rds')[None]
-    parameters = recordedDiagnostics(tmp_path, summary, squaredCovariate())['by_parameter']
+    parameters = recorded_diagnostics(tmp_path, summary, squared_covariate())['by_parameter']
     assert list(parameters) == ['Intercept', 'x', 'sex', 'x:x', 'sd[block]', 'sigma']
 
 
@@ -430,7 +430,7 @@ def test_a_brms_global_the_contract_does_not_name_still_counts_toward_the_bar(
     unnamed = pd.DataFrame(
         {'variable': ['b_x3'], 'rhat': [1.2], 'ess_bulk': [40.0], 'ess_tail': [30.0]}
     )
-    diagnostics = recordedDiagnostics(tmp_path, pd.concat([SUMMARY, unnamed]))
+    diagnostics = recorded_diagnostics(tmp_path, pd.concat([SUMMARY, unnamed]))
     assert picked(diagnostics, ('rhat', 'ess_bulk', 'ess_tail')) == {
         'rhat': 1.2,
         'ess_bulk': 40.0,
@@ -445,7 +445,7 @@ def test_diagnostics_keep_each_chains_step_size_leapfrog_steps_acceptance_and_se
     """Leapfrog steps per effective draw measure how hard a problem is for NUTS without wall-clock.
     A leapfrog step is one gradient evaluation (Hoffman & Gelman 2014, §4).
     R sums the steps as doubles, and they reach the record as integers."""
-    diagnostics = recordedDiagnostics(tmp_path, SUMMARY)
+    diagnostics = recorded_diagnostics(tmp_path, SUMMARY)
     kept = ('step_size', 'leapfrog_steps', 'acceptance', 'warmup_seconds', 'sampling_seconds')
     assert picked(diagnostics, kept) == {
         'step_size': [0.31, 0.27],

@@ -24,16 +24,16 @@ the model formula, model family, prior, train/test splits, scales, and parameter
 pipeline:
 ---------
 a typed registry row and its loaded table
--> refused if outside the contract             _refuseUncovered, _refuseSeparated
--> composites added, incomplete rows dropped   withComposites, _dropIncomplete
--> few-level factors made covariates           _convertFewLevelFactors
--> each covariate's kind and coded columns     _typeCovariates, _codeTerms
--> the columns the earlier ones span dropped   dropAliased
--> the design and the parts the table holds    _assembleDesign, _selectParts
--> the factors and response                    _codeFactor, _codeResponse
--> the regimes `rows` and `groups`, in folds   _dealRegimes
--> each fold's scales                          _measureFolds
--> the family, prior and parameter names       _assignPrior, _nameParameters
+-> refused if outside the contract             _refuse_uncovered, _refuse_separated
+-> composites added, incomplete rows dropped   with_composites, _drop_incomplete
+-> few-level factors made covariates           _convert_few_level_factors
+-> each covariate's kind and coded columns     _type_covariates, _code_terms
+-> the columns the earlier ones span dropped   drop_aliased
+-> the design and the parts the table holds    _assemble_design, _select_parts
+-> the factors and response                    _code_factor, _code_response
+-> the regimes `rows` and `groups`, in folds   _deal_regimes
+-> each fold's scales                          _measure_folds
+-> the family, prior and parameter names       _assign_prior, _name_parameters
 -> the problem                                 build
 """
 
@@ -98,10 +98,10 @@ class Problem:
         return _Builder(row, table).build()
 
     @classmethod
-    def countColumns(cls, row: Row, table: pd.DataFrame) -> tuple[int, int]:
+    def count_columns(cls, row: Row, table: pd.DataFrame) -> tuple[int, int]:
         """Returns the coded columns `build` would pass to the drop, `Intercept` included, and the
         complete rows, without coding them. Raises `Refused` as `build` does."""
-        return _Builder(row, table).countColumns()
+        return _Builder(row, table).count_columns()
 
     def standardized(self, regime: Regime = 'full', fold: int = 0) -> pd.DataFrame:
         """Returns the standardized model columns of the rows a fit on the regime's `fold` sees,
@@ -109,31 +109,31 @@ class Problem:
         Continuous columns are z-scored with the fold's scales.
         An interaction is the product of its standardized parts,
         see Aiken & West (1991) and Gelman (2008)."""
-        coded = self.listCoded()
+        coded = self.list_coded()
         others = [self.response]
         if self.trials:
             others.append(self.trials)
         others += self.factors
-        rows = _selectSeenRows(self.table, regime, fold)
+        rows = _select_seen_rows(self.table, regime, fold)
         table = rows[[*coded, *others]].copy()
         for column, scale in self.scales[regime][fold].items():
             table[column] = (table[column] - scale.mean) / scale.sd
         products = {}
-        for column, operands in self.findInteractions().items():
+        for column, operands in self.find_interactions().items():
             products[column] = table[list(operands)].prod(axis=1)
         return table.assign(**products)[[*coded, *products, *others]]
 
-    def listCoded(self) -> list[str]:
+    def list_coded(self) -> list[str]:
         """Returns the table's coded columns, `Intercept` first: the design's but its interactions,
         and a dropped part a kept interaction needs."""
         others = {self.response, self.trials, *self.factors, 'rows', 'groups'}
         return [column for column in self.table.columns if column not in others]
 
-    def findInteractions(self) -> dict[str, tuple[str, ...]]:
+    def find_interactions(self) -> dict[str, tuple[str, ...]]:
         """Returns each interaction of the design with its parts, in order."""
-        return _findInteractions(self.design, self.listCoded())
+        return _find_interactions(self.design, self.list_coded())
 
-    def globalDraws(self) -> tuple[str, ...]:
+    def global_draws(self) -> tuple[str, ...]:
         """Returns `parameters` with each `cor[<factor>]` split into its pairs.
         A pair is `cor[<factor>][<a>,<b>]`, in brms's order."""
         blocks = {}
@@ -148,7 +148,7 @@ class Problem:
                 names.append(name)
         return tuple(names)
 
-    def localDraws(self) -> dict[str, tuple[str, ...]]:
+    def local_draws(self) -> dict[str, tuple[str, ...]]:
         """Returns the names of each factor's random effects.
         The intercept's are `r[<factor>][<j>]`, a slope's are `r[<x>|<factor>][<j>]`.
         `<j>` is a group's code in the table."""
@@ -173,12 +173,12 @@ class Problem:
                 slopes.append(slope)
         return tuple(slopes)
 
-    def measureDimensions(self) -> Dimensions:
+    def measure_dimensions(self) -> Dimensions:
         sizes = [self.table[factor].value_counts() for factor in self.factors]
         return Dimensions(
             n=len(self.table),
             d=len(self.design),
-            grouping=classifyRelation(self.table, self.factors),
+            grouping=classify_relation(self.table, self.factors),
             m=tuple(len(groups) for groups in sizes),
             q=tuple(1 + len(self.slopes(factor)) for factor in self.factors),
             n_i_min=tuple(int(groups.min()) for groups in sizes),
@@ -220,24 +220,24 @@ class Refused(Exception):
         self.reason = reason
 
 
-def _selectSeenRows(table: pd.DataFrame, regime: Regime, fold: int) -> pd.DataFrame:
+def _select_seen_rows(table: pd.DataFrame, regime: Regime, fold: int) -> pd.DataFrame:
     """Returns the rows a fit on `fold` sees: all in `full`, those outside the fold in a split."""
     if regime == 'full':
         return table
     return table[table[regime] != fold]
 
 
-def _findInteractions(design: Iterable[str], coded: list[str]) -> dict[str, tuple[str, ...]]:
+def _find_interactions(design: Iterable[str], coded: list[str]) -> dict[str, tuple[str, ...]]:
     """Returns each design column that is not a coded one, an interaction, with its parts."""
     covariates = set(coded)
     interactions = {}
     for column in design:
         if column not in covariates:
-            interactions[column] = _splitInteraction(column, coded)
+            interactions[column] = _split_interaction(column, coded)
     return interactions
 
 
-def _splitInteraction(column: str, coded: list[str]) -> tuple[str, ...]:
+def _split_interaction(column: str, coded: list[str]) -> tuple[str, ...]:
     """Returns the coded parts of an interaction column, read left to right."""
     # a level may contain `:`, so each part is the longest coded column that matches
     parts = []
@@ -273,26 +273,26 @@ class _Builder:
     def __init__(self, row: Row, table: pd.DataFrame) -> None:
         self.row = row
         self.id = row.id
-        self._refuseUncovered()
-        self._refuseSeparated(table)
-        composed = withComposites(table, row.grouping_factors)
-        self.table = self._dropIncomplete(composed)
+        self._refuse_uncovered()
+        self._refuse_separated(table)
+        composed = with_composites(table, row.grouping_factors)
+        self.table = self._drop_incomplete(composed)
         if self.table.empty:  # nlme Phenobarb: doses and responses on different rows
             raise Refused(self.id, 'no row has every model value')
         self.dropped_share = (len(table) - len(self.table)) / len(table)
-        self._convertFewLevelFactors()
+        self._convert_few_level_factors()
 
     def build(self) -> Problem:
-        kinds = self._typeCovariates()
-        terms = self._codeTerms()
-        coded, dropped_columns = dropAliased(terms, len(self.table))
-        design = self._assembleDesign(coded)
-        covariates = self._selectParts(terms, design)
-        factors = {factor: self._codeFactor(factor) for factor in self.row.grouping_factors}
-        regimes = self._dealRegimes(factors)
-        columns = covariates | self._codeResponse() | factors | regimes
+        kinds = self._type_covariates()
+        terms = self._code_terms()
+        coded, dropped_columns = drop_aliased(terms, len(self.table))
+        design = self._assemble_design(coded)
+        covariates = self._select_parts(terms, design)
+        factors = {factor: self._code_factor(factor) for factor in self.row.grouping_factors}
+        regimes = self._deal_regimes(factors)
+        columns = covariates | self._code_response() | factors | regimes
         table = pd.DataFrame(columns).reset_index(drop=True)
-        correlations = self._listCorrelations(coded)
+        correlations = self._list_correlations(coded)
         family, link = FAMILY[self.row.response_type]
         return Problem(
             id=self.id,
@@ -300,25 +300,25 @@ class _Builder:
             design=tuple(design),
             response=self.row.response,
             factors=self.row.grouping_factors,
-            levels=self._listLevels(kinds),
-            scales=self._measureFolds(table, kinds),
+            levels=self._list_levels(kinds),
+            scales=self._measure_folds(table, kinds),
             dropped_share=self.dropped_share,
             dropped_columns=dropped_columns,
             trials=self.row.trials or None,
             family=family,
             link=link,
-            prior=self._assignPrior(design, correlations),
-            parameters=self._nameParameters(design, coded, correlations),
+            prior=self._assign_prior(design, correlations),
+            parameters=self._name_parameters(design, coded, correlations),
             correlations=correlations,
             contract=CONTRACT,
         )
 
-    def countColumns(self) -> tuple[int, int]:
-        # each covariate codes into the columns `codeCovariate` gives its kind, an interaction
+    def count_columns(self) -> tuple[int, int]:
+        # each covariate codes into the columns `code_covariate` gives its kind, an interaction
         # into the product of its parts'
         widths = {}
         for column in self.row.covariates:
-            widths[column] = countWidth(*columnKind(self.table[column]))
+            widths[column] = count_width(*column_kind(self.table[column]))
         columns = 1 + sum(widths.values())  # with `Intercept`
         for term in self.row.interactions:
             columns += math.prod(widths[part] for part in parts(term))
@@ -328,7 +328,7 @@ class _Builder:
     # rows -> coding -> splits -> scales -> model
     # -------------------------------------------------------------------------------------
 
-    def _refuseUncovered(self) -> None:
+    def _refuse_uncovered(self) -> None:
         """Refuses a categorical response and a censored model."""
         if self.row.response_type == 'categorical':
             raise Refused(self.id, 'a categorical response is outside suite 1.1 (ADR 0001)')
@@ -336,7 +336,7 @@ class _Builder:
             reason = f'family {self.row.family} is a censored model, outside suite 1.1 (ADR 0001)'
             raise Refused(self.id, reason)
 
-    def _refuseSeparated(self, table: pd.DataFrame) -> None:
+    def _refuse_separated(self, table: pd.DataFrame) -> None:
         """Refuses a covariate that varies only over rows without a response,
         as doses on dosing rows apart from the concentrations."""
         responded = table[table[self.row.response].notna()]
@@ -344,7 +344,7 @@ class _Builder:
             if responded[column].nunique() == 1 and table[column].nunique() > 1:
                 raise Refused(self.id, f'{column} varies only over rows without a response')
 
-    def _dropIncomplete(self, table: pd.DataFrame) -> pd.DataFrame:
+    def _drop_incomplete(self, table: pd.DataFrame) -> pd.DataFrame:
         """Drops the rows that miss a model value."""
         model = [self.row.response, *self.row.covariates]
         for factor in self.row.grouping_factors:
@@ -353,7 +353,7 @@ class _Builder:
             model.append(self.row.trials)
         return table.dropna(subset=model)
 
-    def _convertFewLevelFactors(self) -> None:
+    def _convert_few_level_factors(self) -> None:
         """Turns each grouping factor of fewer than FEWEST_LEVELS levels over the kept rows into a
         categorical covariate, after the row's own.
         Refuses a row with random slopes on such a factor or with no other factor."""
@@ -375,24 +375,24 @@ class _Builder:
         # integer codes would type as continuous
         self.table = self.table.astype({factor: 'category' for factor in few})
 
-    def _typeCovariates(self) -> dict[str, str]:
+    def _type_covariates(self) -> dict[str, str]:
         """Returns each covariate's kind, by the typing rule."""
         kinds = {}
         for column in self.row.covariates:
-            kinds[column], _ = columnKind(self.table[column])
+            kinds[column], _ = column_kind(self.table[column])
         return kinds
 
-    def _codeTerms(self) -> Coded:
+    def _code_terms(self) -> Coded:
         """Returns the coded columns of each covariate, then of each interaction."""
         coded = {}
         for covariate in self.row.covariates:
-            coded[covariate] = codeCovariate(self.table[covariate])
+            coded[covariate] = code_covariate(self.table[covariate])
         for term in self.row.interactions:
-            coded[term] = self._codeInteraction(term, coded)
+            coded[term] = self._code_interaction(term, coded)
         return coded
 
     @staticmethod
-    def _codeInteraction(term: str, coded: Coded) -> dict[str, pd.Series]:
+    def _code_interaction(term: str, coded: Coded) -> dict[str, pd.Series]:
         """Returns the products of the parts' coded columns, named `<a>:<b>`."""
         first, *rest = parts(term)
         columns = coded[first]
@@ -404,14 +404,14 @@ class _Builder:
             columns = products
         return columns
 
-    def _assembleDesign(self, coded: Coded) -> dict[str, pd.Series]:
+    def _assemble_design(self, coded: Coded) -> dict[str, pd.Series]:
         """Returns `Intercept`, then the coded columns in the row's order."""
         design = {'Intercept': pd.Series(1.0, index=self.table.index)}
         for columns in coded.values():
             design.update(columns)
         return design
 
-    def _selectParts(self, terms: Coded, design: dict[str, pd.Series]) -> dict[str, pd.Series]:
+    def _select_parts(self, terms: Coded, design: dict[str, pd.Series]) -> dict[str, pd.Series]:
         """Returns `Intercept` and the covariates' coded columns that the design keeps or a kept
         interaction needs, which a fitter builds from them."""
         covariates = {'Intercept': design['Intercept']}
@@ -419,52 +419,52 @@ class _Builder:
             covariates.update(terms[covariate])
         # a dropped part stays while a kept interaction needs it, as lme4 drops `a` and keeps `a:b`
         needed = set(design)
-        for operands in _findInteractions(design, list(covariates)).values():
+        for operands in _find_interactions(design, list(covariates)).values():
             needed.update(operands)
         return {name: column for name, column in covariates.items() if name in needed}
 
-    def _codeFactor(self, column: str) -> pd.Series:
+    def _code_factor(self, column: str) -> pd.Series:
         """Returns the column's 0-based codes, in the loaded level order."""
         values = self.table[column]
-        levels = _orderLevels(values)
+        levels = _order_levels(values)
         codes = pd.Categorical(values, categories=levels).codes
         return pd.Series(codes, index=self.table.index)
 
-    def _codeResponse(self) -> dict[str, pd.Series]:
+    def _code_response(self) -> dict[str, pd.Series]:
         """Codes the response by its type. A binomial response comes with its trials."""
         values = self.table[self.row.response]  # continuous, count and binomial: as loaded
         if self.row.response_type == 'binary':  # 0/1, with the first loaded level as 0
-            first = _orderLevels(values)[0]
+            first = _order_levels(values)[0]
             values = (values != first).astype(int)
         if self.row.response_type == 'ordinal':  # 1-based, in the loaded level order
-            values = self._codeFactor(self.row.response) + 1
+            values = self._code_factor(self.row.response) + 1
         response = {self.row.response: values}
         if self.row.trials:
             response[self.row.trials] = self.table[self.row.trials]
         return response
 
-    def _listLevels(self, kinds: dict[str, str]) -> dict[str, tuple]:
+    def _list_levels(self, kinds: dict[str, str]) -> dict[str, tuple]:
         """Returns the loaded level order of each recoded column."""
         recoded = [column for column, kind in kinds.items() if kind != 'continuous']
         if self.row.response_type in ('binary', 'ordinal'):
             recoded.append(self.row.response)
         recoded += self.row.grouping_factors
-        return {column: _orderLevels(self.table[column]) for column in recoded}
+        return {column: _order_levels(self.table[column]) for column in recoded}
 
-    def _dealRegimes(self, factors: dict[str, pd.Series]) -> dict[str, pd.Series]:
+    def _deal_regimes(self, factors: dict[str, pd.Series]) -> dict[str, pd.Series]:
         """Deals the regimes `rows` and `groups` into folds, seeded by the problem id."""
         digest = hashlib.sha256(self.id.encode()).digest()
         seed = int.from_bytes(digest[:8], 'big')
         rng = np.random.default_rng(seed)
-        rows = self._dealRows(rng, factors)  # drawn before the groups
-        groups = self._dealGroups(rng, factors[self.row.grouping_factors[0]])
+        rows = self._deal_rows(rng, factors)  # drawn before the groups
+        groups = self._deal_groups(rng, factors[self.row.grouping_factors[0]])
         return {'rows': rows, 'groups': groups}
 
-    def _dealRows(self, rng: np.random.Generator, factors: dict[str, pd.Series]) -> pd.Series:
+    def _deal_rows(self, rng: np.random.Generator, factors: dict[str, pd.Series]) -> pd.Series:
         """Returns each row's fold, the rows dealt into FOLDS folds in seeded order.
         The first row of every group of every factor stays in no fold, as -1."""
         n = len(self.table)
-        order = self._drawOrder(rng, n)  # (n,) row positions
+        order = self._draw_order(rng, n)  # (n,) row positions
         spare = np.ones(n, dtype=bool)  # (n,) in seeded order
         for codes in factors.values():
             ordered = pd.Series(codes.to_numpy()[order])  # (n,) in seeded order
@@ -474,22 +474,22 @@ class _Builder:
         row_folds[dealt] = np.arange(len(dealt)) % self.FOLDS
         return pd.Series(row_folds, index=self.table.index)
 
-    def _dealGroups(self, rng: np.random.Generator, codes: pd.Series) -> pd.Series:
+    def _deal_groups(self, rng: np.random.Generator, codes: pd.Series) -> pd.Series:
         """Returns each row's fold.
         Its group is dealt whole into FOLDS folds in seeded order."""
         groups = codes.max() + 1
-        order = self._drawOrder(rng, groups)  # (m,) group codes
+        order = self._draw_order(rng, groups)  # (m,) group codes
         group_folds = np.empty(groups, dtype=np.int8)  # (m,)
         group_folds[order] = np.arange(groups) % self.FOLDS
         return pd.Series(group_folds[codes.to_numpy()], index=self.table.index)  # (n,)
 
     @staticmethod
-    def _drawOrder(rng: np.random.Generator, n: int) -> np.ndarray:
+    def _draw_order(rng: np.random.Generator, n: int) -> np.ndarray:
         """Returns a seeded permutation.
         numpy keeps uniform draws stable across versions, but not shuffles."""
         return np.argsort(rng.random(n), kind='stable')  # (n,)
 
-    def _measureFolds(
+    def _measure_folds(
         self,
         table: pd.DataFrame,
         kinds: dict[str, str],
@@ -499,18 +499,18 @@ class _Builder:
         columns = [column for column in continuous if column in table]  # not a dropped one
         if self.row.response_type == 'continuous':
             columns.append(self.row.response)
-        scales = {'full': (self._measureFold(table[columns]),)}
+        scales = {'full': (self._measure_fold(table[columns]),)}
         for regime in ('rows', 'groups'):
             folds = table[regime].max() + 1  # dealt from fold 0
             fold_scales = []
             for fold in range(folds):
-                seen = _selectSeenRows(table, regime, fold)
-                fold_scales.append(self._measureFold(seen[columns]))
+                seen = _select_seen_rows(table, regime, fold)
+                fold_scales.append(self._measure_fold(seen[columns]))
             scales[regime] = tuple(fold_scales)
         return scales
 
     @staticmethod
-    def _measureFold(values: pd.DataFrame) -> dict[str, Scale]:
+    def _measure_fold(values: pd.DataFrame) -> dict[str, Scale]:
         scales = {}
         for column in values:
             mean = float(values[column].mean())
@@ -518,7 +518,7 @@ class _Builder:
             scales[column] = Scale(mean, sd)
         return scales
 
-    def _listCorrelations(self, coded: Coded) -> dict[str, tuple[str, ...]]:
+    def _list_correlations(self, coded: Coded) -> dict[str, tuple[str, ...]]:
         """Returns the elements of each `cor[<factor>]`.
         They are `Intercept`, then the correlated slopes."""
         correlations = {}
@@ -528,7 +528,7 @@ class _Builder:
                 correlations[term.factor] = elements + tuple(coded[term.covariate])
         return correlations
 
-    def _assignPrior(
+    def _assign_prior(
         self, design: dict[str, pd.Series], correlations: dict[str, tuple[str, ...]]
     ) -> dict[str, Prior]:
         """Returns the prior of each class the problem has."""
@@ -545,7 +545,7 @@ class _Builder:
             classes.append('sigma')
         return {name: self.PRIOR[name] for name in classes}
 
-    def _nameParameters(
+    def _name_parameters(
         self,
         design: dict[str, pd.Series],
         coded: Coded,
@@ -554,18 +554,18 @@ class _Builder:
         """Returns the global parameter names in brms's block order."""
         names = list(design)
         if self.row.response_type == 'ordinal':  # the thresholds replace `Intercept`
-            levels = _orderLevels(self.table[self.row.response])
+            levels = _order_levels(self.table[self.row.response])
             thresholds = [f'Intercept[{k}]' for k in range(1, len(levels))]
             names = thresholds + names[1:]
         for factor in self.row.grouping_factors:
-            names += self._nameRandomEffects(factor, coded)
+            names += self._name_random_effects(factor, coded)
             if factor in correlations:
                 names.append(f'cor[{factor}]')
         if self.row.response_type == 'continuous':
             names.append('sigma')
         return tuple(names)
 
-    def _nameRandomEffects(self, factor: str, coded: Coded) -> list[str]:
+    def _name_random_effects(self, factor: str, coded: Coded) -> list[str]:
         names = [f'sd[{factor}]']
         for term in self.row.random_slopes:
             if term.factor == factor:
@@ -580,7 +580,7 @@ class _Builder:
 # match the builds
 
 
-def columnKind(values: pd.Series) -> tuple[str, int | str]:
+def column_kind(values: pd.Series) -> tuple[str, int | str]:
     """Returns a column's kind and optionally its level count k."""
     distinct = values.dropna().nunique()
     dtype = values.dtype
@@ -594,24 +594,24 @@ def columnKind(values: pd.Series) -> tuple[str, int | str]:
     return 'continuous', ''
 
 
-def countWidth(kind: str, levels: int | str) -> int:
-    """Returns the design columns `codeCovariate` codes a covariate of the kind into."""
+def count_width(kind: str, levels: int | str) -> int:
+    """Returns the design columns `code_covariate` codes a covariate of the kind into."""
     if kind in ('categorical', 'ordered'):
         return levels - 1
     return 1
 
 
-def codeCovariate(values: pd.Series) -> dict[str, pd.Series]:
+def code_covariate(values: pd.Series) -> dict[str, pd.Series]:
     """Returns a covariate's design columns:
     - A continuous covariate stays raw.
     - A binary one becomes 0/1.
     - Any other becomes treatment contrasts `<column>[<level>]`.
     The first loaded level is used as the reference."""
     column = values.name
-    kind, _ = columnKind(values)
+    kind, _ = column_kind(values)
     if kind == 'continuous':
         return {column: values.astype(float)}
-    loaded = _orderLevels(values)
+    loaded = _order_levels(values)
     if kind == 'binary':
         return {column: (values != loaded[0]).astype(float)}
     contrasts = {}
@@ -620,7 +620,7 @@ def codeCovariate(values: pd.Series) -> dict[str, pd.Series]:
     return contrasts
 
 
-def _orderLevels(values: pd.Series) -> tuple:
+def _order_levels(values: pd.Series) -> tuple:
     """Returns the loaded level order.
     A plain column orders as the loader orders a declared one."""
     if not isinstance(values.dtype, pd.CategoricalDtype):
@@ -631,7 +631,7 @@ def _orderLevels(values: pd.Series) -> tuple:
 TOLERANCE = 1e-7  # R's qr default, which lme4's rank check passes on
 
 
-def dropAliased(coded: Coded, rows: int) -> tuple[Coded, tuple[str, ...]]:
+def drop_aliased(coded: Coded, rows: int) -> tuple[Coded, tuple[str, ...]]:
     """Drops each coded column that `Intercept` and the columns kept before it span over the
     rows, and lists it, as lme4 drops the columns of a rank-deficient model matrix."""
     # R's qr, as lme4 calls it, moves a column to the end when the norm it keeps beyond the
@@ -663,11 +663,11 @@ def dropAliased(coded: Coded, rows: int) -> tuple[Coded, tuple[str, ...]]:
     return kept, tuple(dropped)
 
 
-def classifyRelation(table: pd.DataFrame, factors: tuple[str, ...]) -> Grouping:
+def classify_relation(table: pd.DataFrame, factors: tuple[str, ...]) -> Grouping:
     """A pair is nested when every group of one factor lies in one group of the other."""
     if len(factors) == 1:
         return 'single'
-    nested = {bool(findHolders(table, a, b)) for a, b in combinations(factors, 2)}
+    nested = {bool(find_holders(table, a, b)) for a, b in combinations(factors, 2)}
     if nested == {True}:
         return 'nested'
     if nested == {False}:
@@ -675,24 +675,24 @@ def classifyRelation(table: pd.DataFrame, factors: tuple[str, ...]) -> Grouping:
     return 'mixed'
 
 
-def findHolders(table: pd.DataFrame, a: str, b: str) -> list[str]:
+def find_holders(table: pd.DataFrame, a: str, b: str) -> list[str]:
     """The factors whose groups hold whole groups of the other: none when the two cross,
     both when they partition the rows alike."""
     levels = table[[a, b]].drop_duplicates()
     holders = []
-    if _hasOneParent(levels, b, a):
+    if _has_one_parent(levels, b, a):
         holders.append(a)
-    if _hasOneParent(levels, a, b):
+    if _has_one_parent(levels, a, b):
         holders.append(b)
     return holders
 
 
-def _hasOneParent(levels: pd.DataFrame, child: str, parent: str) -> bool:
+def _has_one_parent(levels: pd.DataFrame, child: str, parent: str) -> bool:
     parents = levels.groupby(child, observed=True)[parent].nunique()
     return bool(parents.max() == 1)
 
 
-def withComposites(table: pd.DataFrame, factors: tuple[str, ...]) -> pd.DataFrame:
+def with_composites(table: pd.DataFrame, factors: tuple[str, ...]) -> pd.DataFrame:
     """Adds each composite factor `a:b` as a column that joins its parts' levels."""
     composites = {}
     for factor in factors:

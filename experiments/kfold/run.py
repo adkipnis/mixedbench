@@ -51,15 +51,15 @@ def splits(problem: Problem, seeds: int) -> pd.DataFrame:
     columns = {}
     for seed in range(seeds):
         rng = _rng(problem.id, 'single', seed)
-        columns[f'rows_single_{seed}'] = np.where(_heldRows(rng, factors, n), 0, -1)
+        columns[f'rows_single_{seed}'] = np.where(_held_rows(rng, factors, n), 0, -1)
         if groups > 2:  # as the contract: holding out one of two groups would leave one
-            columns[f'groups_single_{seed}'] = np.where(_heldGroups(rng, first), 0, -1)
+            columns[f'groups_single_{seed}'] = np.where(_held_groups(rng, first), 0, -1)
         rng = _rng(problem.id, 'kfold', seed)
-        columns[f'rows_kfold_{seed}'] = _rowFolds(rng, factors, n)
+        columns[f'rows_kfold_{seed}'] = _row_folds(rng, factors, n)
         if groups > 2:
-            columns[f'groups_kfold_{seed}'] = _groupFolds(rng, first)
+            columns[f'groups_kfold_{seed}'] = _group_folds(rng, first)
     table = pd.DataFrame(columns)
-    _checkContract(problem, table)
+    _check_contract(problem, table)
     return table
 
 
@@ -70,7 +70,7 @@ def _rng(id: str, scheme: str, seed: int) -> np.random.Generator:
     return np.random.default_rng(int.from_bytes(digest[:8], 'big'))
 
 
-def _seededOrder(rng: np.random.Generator, n: int) -> np.ndarray:
+def _seeded_order(rng: np.random.Generator, n: int) -> np.ndarray:
     return np.argsort(rng.random(n), kind='stable')  # (n,)
 
 
@@ -83,8 +83,8 @@ def _spare(order: np.ndarray, factors: list[np.ndarray]) -> np.ndarray:
     return spare
 
 
-def _heldRows(rng: np.random.Generator, factors: list[np.ndarray], n: int) -> np.ndarray:
-    order = _seededOrder(rng, n)  # (n,) row positions
+def _held_rows(rng: np.random.Generator, factors: list[np.ndarray], n: int) -> np.ndarray:
+    order = _seeded_order(rng, n)  # (n,) row positions
     spare = _spare(order, factors)
     count = (n + 5) // 10  # the nearest whole number to 10%
     held = np.zeros(n, dtype=bool)  # (n,)
@@ -92,34 +92,34 @@ def _heldRows(rng: np.random.Generator, factors: list[np.ndarray], n: int) -> np
     return held
 
 
-def _heldGroups(rng: np.random.Generator, codes: np.ndarray) -> np.ndarray:
+def _held_groups(rng: np.random.Generator, codes: np.ndarray) -> np.ndarray:
     groups = codes.max() + 1
     tenth = (groups + 5) // 10  # the nearest whole number to 10%
     count = min(max(1, tenth), groups - 2)
-    held = _seededOrder(rng, groups)[:count]
+    held = _seeded_order(rng, groups)[:count]
     return np.isin(codes, held)  # (n,)
 
 
-def _rowFolds(rng: np.random.Generator, factors: list[np.ndarray], n: int) -> np.ndarray:
+def _row_folds(rng: np.random.Generator, factors: list[np.ndarray], n: int) -> np.ndarray:
     """Deals the spare rows into FOLDS folds in seeded order; a group's first row stays seen."""
-    order = _seededOrder(rng, n)  # (n,) row positions
+    order = _seeded_order(rng, n)  # (n,) row positions
     spare = order[_spare(order, factors)]
     folds = np.full(n, -1)  # (n,)
     folds[spare] = np.arange(len(spare)) % FOLDS
     return folds
 
 
-def _groupFolds(rng: np.random.Generator, codes: np.ndarray) -> np.ndarray:
+def _group_folds(rng: np.random.Generator, codes: np.ndarray) -> np.ndarray:
     """Deals the groups into min(FOLDS, G) folds in seeded order: one group each where G <= FOLDS."""
     groups = codes.max() + 1
     folds = min(FOLDS, groups)
-    order = _seededOrder(rng, groups)  # (m,) group codes
+    order = _seeded_order(rng, groups)  # (m,) group codes
     fold_of = np.empty(groups, dtype=int)  # (m,)
     fold_of[order] = np.arange(groups) % folds
     return fold_of[codes]  # (n,)
 
 
-def _checkContract(problem: Problem, table: pd.DataFrame) -> None:
+def _check_contract(problem: Problem, table: pd.DataFrame) -> None:
     """Checks that seed 0 of the single split reproduces the problem's own regimes."""
     for regime in ('rows', 'groups'):
         if regime not in problem.table:
@@ -160,7 +160,7 @@ def summarize(id: str, problem: Problem, scores: pd.DataFrame, fits: pd.DataFram
                 'glm': rows['glm'].mean(skipna=False),
                 'mixed': rows['mixed'].mean(skipna=False),
                 'delta': delta.mean(),
-                'delta_se': _clusteredSe(delta, units),
+                'delta_se': _clustered_se(delta, units),
                 'failed': int((attempts['error'].fillna('') != '').sum()),
                 'singular': int(attempts['singular'].fillna(False).astype(bool).sum()),
                 'warned': int((attempts['warning'].fillna('') != '').sum()),
@@ -170,7 +170,7 @@ def summarize(id: str, problem: Problem, scores: pd.DataFrame, fits: pd.DataFram
     return pd.DataFrame(records)
 
 
-def _clusteredSe(delta: np.ndarray, units: np.ndarray) -> float:
+def _clustered_se(delta: np.ndarray, units: np.ndarray) -> float:
     """The standard error of the mean of `delta` over clusters of rows (Cameron & Miller 2015)."""
     clusters = len(np.unique(units))
     if clusters < 2:

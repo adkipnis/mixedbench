@@ -3,8 +3,8 @@
 pipeline:
 ---------
 a measurer
--> each pair's holders                              findHolders
--> a nested pair's superior, a crossed pair's empty cells  measurePair
+-> each pair's holders                              find_holders
+-> a nested pair's superior, a crossed pair's empty cells  measure_pair
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from __future__ import annotations
 from itertools import combinations
 from typing import TYPE_CHECKING
 
-from mixedbench.contract import findHolders
+from mixedbench.contract import find_holders
 from schema import IDENTITY
 
 if TYPE_CHECKING:  # only a type: measure.py imports this module
@@ -34,15 +34,15 @@ def measure(measurer: Measurer) -> list[dict]:
     pairs = []
     for a, b in combinations(measurer.grouping_factors, 2):
         key = {'factor_a': a, 'factor_b': b}
-        pairs.append(measurer.identity | key | measurePair(measurer, a, b))
+        pairs.append(measurer.identity | key | measure_pair(measurer, a, b))
     return pairs
 
 
-def measurePair(measurer: Measurer, a: str, b: str) -> dict:
+def measure_pair(measurer: Measurer, a: str, b: str) -> dict:
     """A nested pair's superior, blank when each holds the other; a crossed pair's empty cells."""
-    holders = findHolders(measurer.table, a, b)
+    holders = find_holders(measurer.table, a, b)
     if not holders:
-        empty = measurer.measureEmptyCells(measurer.table[[a, b]])
+        empty = measurer.measure_empty_cells(measurer.table[[a, b]])
         return {'relation': 'crossed', 'empty_cell_share': empty}
     if len(holders) == 2:
         return {'relation': 'nested'}

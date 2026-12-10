@@ -63,7 +63,7 @@ STRINGS = (
 )
 
 
-def holdsAValue(column: list) -> bool:
+def holds_a_value(column: list) -> bool:
     """An all-NA column is logical in R (`c(NA)`), neither numeric nor string."""
     return any(value is not None for value in column)
 
@@ -75,7 +75,7 @@ def tables(draw) -> dict[str, list]:
     columns = {}
     for name in names:
         values = draw(st.sampled_from([NUMBERS, STRINGS]))
-        columns[name] = draw(st.lists(values, min_size=n, max_size=n).filter(holdsAValue))
+        columns[name] = draw(st.lists(values, min_size=n, max_size=n).filter(holds_a_value))
     return columns
 
 

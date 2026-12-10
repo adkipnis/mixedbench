@@ -11,7 +11,7 @@ from measure import Measurer
 from pairs import FACTOR_PAIR_COLUMNS
 
 
-def measuredFactorPairs(table: pd.DataFrame, cells: dict) -> pd.DataFrame:
+def measured_factor_pairs(table: pd.DataFrame, cells: dict) -> pd.DataFrame:
     """The factor_pairs.csv rows of one registry row, by pair of factors; a statistic left out
     is blank."""
     measured = pairs.measure(Measurer(table, parsed(cells)))
@@ -28,11 +28,11 @@ def test_a_nested_pairs_superior_holds_whole_groups_of_the_other(herds, rows):
         1,
         'D',
     )
-    pair = measuredFactorPairs(herds, rows[0]).loc[('region', 'herd')]
+    pair = measured_factor_pairs(herds, rows[0]).loc[('region', 'herd')]
     assert (pair['relation'], pair['superior']) == ('nested', 'region')
     assert pd.isna(pair['empty_cell_share'])
     reversed = rows[0] | {'grouping_factors': 'herd;region'}
-    assert measuredFactorPairs(herds, reversed).loc[('herd', 'region'), 'superior'] == 'region'
+    assert measured_factor_pairs(herds, reversed).loc[('herd', 'region'), 'superior'] == 'region'
     assert pairs.measure(Measurer(herds, parsed(rows[1]))) == []
 
 
@@ -41,11 +41,11 @@ def test_a_crossed_pairs_empty_cells(herds, rows):
     the four breeds, 13 of 20 cells, and the crossed pair has no superior. A breed no row holds
     is no cell."""
     crossed = rows[0] | {'grouping_factors': 'herd;breed', 'covariates': 'feed'}
-    pair = measuredFactorPairs(herds, crossed).loc[('herd', 'breed')]
+    pair = measured_factor_pairs(herds, crossed).loc[('herd', 'breed')]
     assert (pair['relation'], pair['empty_cell_share']) == ('crossed', 0.35)
     assert pd.isna(pair['superior'])
     unused = herds.assign(breed=herds['breed'].cat.add_categories('dexter'))
-    assert measuredFactorPairs(unused, crossed).loc[('herd', 'breed'), 'empty_cell_share'] == 0.35
+    assert measured_factor_pairs(unused, crossed).loc[('herd', 'breed'), 'empty_cell_share'] == 0.35
 
 
 def test_two_factors_that_partition_the_rows_alike_have_no_superior(herds, rows):
@@ -53,7 +53,7 @@ def test_two_factors_that_partition_the_rows_alike_have_no_superior(herds, rows)
     superior to the other, though the pair is nested."""
     pens = herds.assign(pen=herds['herd'].str.replace('h', 'p'))
     alike = rows[1] | {'grouping_factors': 'herd;pen'}
-    pair = measuredFactorPairs(pens, alike).loc[('herd', 'pen')]
+    pair = measured_factor_pairs(pens, alike).loc[('herd', 'pen')]
     assert pair['relation'] == 'nested'
     assert pair[['superior', 'empty_cell_share']].isna().all()
 
@@ -64,5 +64,5 @@ def test_a_full_cross_has_no_empty_cell(m_a, m_b, replicates):
     a, b = np.meshgrid(np.arange(m_a), np.arange(m_b), indexing='ij')
     cells = pd.DataFrame({'a': a.ravel().astype(str), 'b': b.ravel().astype(str)})
     table = pd.concat([cells] * replicates, ignore_index=True).assign(y=0.0)
-    pair = measuredFactorPairs(table, GENERATED | {'grouping_factors': 'a;b'}).loc[('a', 'b')]
+    pair = measured_factor_pairs(table, GENERATED | {'grouping_factors': 'a;b'}).loc[('a', 'b')]
     assert (pair['relation'], pair['empty_cell_share']) == ('crossed', 0)

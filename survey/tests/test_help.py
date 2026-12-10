@@ -24,7 +24,7 @@ SERVED = {
 }
 
 
-def gitSource(path: str) -> Source:
+def git_source(path: str) -> Source:
     return Source(kind='git', name=EXAMPLE, pin='c0ffee1', path=path)
 
 
@@ -50,7 +50,7 @@ def test_a_deposits_codebook_is_found_walking_up_from_the_file(help):
 
 
 def test_a_readme_beside_the_file_documents_it(help):
-    page = help.page(gitSource('data'), 'data/radon.csv')
+    page = help.page(git_source('data'), 'data/radon.csv')
     assert page.startswith('# data/README.md\ncounty: county name')
 
 
@@ -59,7 +59,7 @@ def test_the_same_stem_info_file_counts_and_a_stan_dict_names_its_dropped_arrays
     named after the object's stem with a documentation suffix counts in a sibling folder. For a
     Stan data dict the page also says which entries are not in the table, so the reader knows
     the group-level data exist."""
-    page = help.page(gitSource('stan/data'), 'stan/data/radon.json.zip')
+    page = help.page(git_source('stan/data'), 'stan/data/radon.json.zip')
     assert page.startswith('# stan/info/radon.info.json\n{"name": "radon"')
     assert (
         'not in the table: N (scalar), J (scalar), u (length 2), Z (5 x 1 x 2 array); '
@@ -70,7 +70,7 @@ def test_the_same_stem_info_file_counts_and_a_stan_dict_names_its_dropped_arrays
 def test_a_stata_files_labels_are_its_codebook(help):
     """Stata's manual data ship no text beside them, but a `.dta` carries a data label,
     variable labels and value labels, which is the codebook a reader needs."""
-    page = help.page(gitSource('formats'), 'formats/births.dta')
+    page = help.page(git_source('formats'), 'formats/births.dta')
     # nothing documents the file within the pinned path: not the data `.txt` beside it, nor the
     # README above the path
     assert page.startswith('# Stata labels\nBirths\n')
@@ -79,7 +79,7 @@ def test_a_stata_files_labels_are_its_codebook(help):
 
 
 def test_an_spss_files_labels_are_rendered_as_the_stata_ones(help):
-    page = help.page(gitSource('formats'), 'formats/popular.sav')
+    page = help.page(git_source('formats'), 'formats/popular.sav')
     assert page.startswith('# SPSS labels\nPupils\n')
     assert 'class: Class id\nsex: Pupil sex\nses: SES\npopular: Popularity score\n' in page
     assert 'sex values: boy, girl' in page
@@ -87,18 +87,18 @@ def test_an_spss_files_labels_are_rendered_as_the_stata_ones(help):
 
 def test_a_sibling_description_documents_its_data_file(help):
     """Fitzmaurice's `lead.txt` beside `lead.dta` describes it; so does `schools.txt` here."""
-    page = help.page(gitSource('formats'), 'formats/schools.dat')
+    page = help.page(git_source('formats'), 'formats/schools.dat')
     assert page.startswith('# formats/schools.txt\nEstimates of a coaching effect')
 
 
 def test_a_banner_of_hash_lines_is_the_files_note(help):
     """Diggle's course files describe their columns in the `#` lines the reader skips."""
-    page = help.page(gitSource('formats'), 'formats/cd4.txt')
+    page = help.page(git_source('formats'), 'formats/cd4.txt')
     assert page == '# banner\n#\n# CD4 counts by subject\n#'
 
 
 def test_a_workbooks_contents_sheet_is_the_page_of_its_data_sheets(help):
-    page = help.page(gitSource('formats'), 'formats/chapters.xlsx!03B')
+    page = help.page(git_source('formats'), 'formats/chapters.xlsx!03B')
     assert page == '# sheet Contents\n03A\tschools\n03B\tpupils'
 
 

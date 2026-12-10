@@ -29,8 +29,8 @@ class WeeklyFetch:
     def failures(self) -> dict[str, str]:
         """Per failing source, by label, the error of its first object that failed to load."""
         failures = {}
-        for source, names in self.objectsBySource().items():
-            error = self.firstError(source, names)
+        for source, names in self.objects_by_source().items():
+            error = self.first_error(source, names)
             if error is not None:
                 failures[self.labels[source]] = error
         return failures
@@ -38,13 +38,13 @@ class WeeklyFetch:
     # ---------------------------------------------------------------------------------
     # pipeline
     # ---------------------------------------------------------------------------------
-    def objectsBySource(self) -> dict[Source, list[str]]:
+    def objects_by_source(self) -> dict[Source, list[str]]:
         objects = {}
         for source, name in self.loader.manifest:
             objects.setdefault(source, []).append(name)
         return objects
 
-    def firstError(self, source: Source, names: list[str]) -> str | None:
+    def first_error(self, source: Source, names: list[str]) -> str | None:
         """Any exception is the source's verdict, not a crash of the run: a checksum mismatch
         (ValueError), a file the host lacks (FileNotFoundError), an unreachable host."""
         for name in names:

@@ -25,16 +25,16 @@ from pathlib import Path
 
 import copies
 import pandas as pd
-from mixedbench.contract import withComposites
+from mixedbench.contract import with_composites
 from mixedbench.datasets import DataObject, Loader
 from mixedbench.registry.row import (
     COLUMN_LIST_COLUMNS,
     TERM_COLUMNS,
     Row,
-    parseStack,
+    parse_stack,
     parts,
-    readCsv,
-    writeCsv,
+    read_csv,
+    write_csv,
 )
 from schema import (
     ALLOWED,
@@ -47,7 +47,7 @@ from schema import (
     TABLES,
     Table,
 )
-from sources import Key, readFrame
+from sources import Key, read_frame
 
 # =====================================================================================
 # globals
@@ -89,7 +89,7 @@ class Merger:
     def __init__(self, registry: Path, survey: Path, loader: Loader | None = None) -> None:
         self.registry, self.survey = Path(registry), Path(survey)
         self.loader = loader or Loader(self.registry / 'cache')
-        self.frame = readFrame(self.registry)
+        self.frame = read_frame(self.registry)
         # each registry object's profile for the flag, computed once over the merges this
         # merger runs: a pinned table never changes, and a large one takes minutes
         self.profiles: dict[Key, copies.Profile] = {}
@@ -100,15 +100,15 @@ class Merger:
     def load(self, shard: Path) -> None:
         shard = Path(shard)
         self.table = SHARDS[shard.stem.split('_')[0]]
-        self.shard = readCsv(shard)
+        self.shard = read_csv(shard)
         self.shard.columns = [c.strip() for c in self.shard.columns]
         self.shard = self.shard.apply(lambda col: col.str.strip())
         self.shard.index = range(2, len(self.shard) + 2)  # line numbers in the shard file
         self.shard.index.name = 'line'
         if self.table.name == 'duplicates':
-            self.orderPairs()
+            self.order_pairs()
 
-    def orderPairs(self) -> None:
+    def order_pairs(self) -> None:
         """A pair is keyed earliest tier first, whichever way the agent wrote it."""
         ordered = []
         for _, row in self.shard.iterrows():
@@ -122,37 +122,37 @@ class Merger:
     # validate
     # ---------------------------------------------------------------------------------
     def validate(self) -> None:
-        self.refuse(self.validateHeader())  # the checks below index every agent column
-        problems = self.validateValues()
+        self.refuse(self.validate_header())  # the checks below index every agent column
+        problems = self.validate_values()
         if self.table.name == 'registry':
-            problems += self.validateAgainstTables()
-            problems += self.licenseProblems()
+            problems += self.validate_against_tables()
+            problems += self.license_problems()
         if self.table.name in RIVALS:
-            problems += self.rivalProblems()
+            problems += self.rival_problems()
         if self.table.name in ON_CENSUS:
-            problems += self.unknownObjects()
+            problems += self.unknown_objects()
         self.refuse(problems)
         if self.table.name == 'flat_responses':  # every object loads, the census holds it
-            self.refuse(self.flatResponseProblems())
+            self.refuse(self.flat_response_problems())
 
     @staticmethod
     def refuse(problems: list[dict]) -> None:
         if problems:
             raise ShardRefused(pd.DataFrame(problems))
 
-    def validateHeader(self) -> list[dict]:
+    def validate_header(self) -> list[dict]:
         """The shard's header is the table's agent columns; line 1 is the header line."""
         present = set(self.shard.columns)
-        expected = set(self.table.agentColumns)
-        problems = [self.headerProblem(c, 'missing') for c in sorted(expected - present)]
-        problems += [self.headerProblem(c, 'unknown') for c in sorted(present - expected)]
+        expected = set(self.table.agent_columns)
+        problems = [self.header_problem(c, 'missing') for c in sorted(expected - present)]
+        problems += [self.header_problem(c, 'unknown') for c in sorted(present - expected)]
         return problems
 
     @staticmethod
-    def headerProblem(column: str, text: str) -> dict:
+    def header_problem(column: str, text: str) -> dict:
         return {'line': 1, 'key': '', 'column': column, 'value': '', 'problem': text}
 
-    def validateValues(self) -> list[dict]:
+    def validate_values(self) -> list[dict]:
         name = self.table.name
         problems = []
         for col in REQUIRED[name]:
@@ -161,15 +161,15 @@ class Merger:
             bad = ~self.shard[col].isin(allowed) & (self.shard[col] != '')
             problems += self.flag(bad, col, 'not allowed')
         if name == 'registry':
-            problems += self.grammarProblems()
-            problems += self.modelIndexProblems()
-            problems += self.stackAgreementProblems()
+            problems += self.grammar_problems()
+            problems += self.model_index_problems()
+            problems += self.stack_agreement_problems()
             prior = self.shard['documented_prior'] != ''
             unpublished = self.shard['published_model'] == 'no'
             problems += self.flag(prior & unpublished, 'documented_prior', 'only on a published model')  # fmt: skip
         return problems
 
-    def grammarProblems(self) -> list[dict]:
+    def grammar_problems(self) -> list[dict]:
         """The package's row grammar, in its words (`Row.refusals`)."""
         problems = []
         for line, cells in self.shard.iterrows():
@@ -177,12 +177,12 @@ class Merger:
             problems += [self.problem(line, column, reason) for column, reason in refusals]
         return problems
 
-    def modelIndexProblems(self) -> list[dict]:
+    def model_index_problems(self) -> list[dict]:
         number = pd.to_numeric(self.shard['model_index'], errors='coerce')
         outside = number.notna() & ~number.between(1, MAX_MODELS_PER_OBJECT)
         return self.flag(outside, 'model_index', f'at most {MAX_MODELS_PER_OBJECT} models per object')  # fmt: skip
 
-    def stackAgreementProblems(self) -> list[dict]:
+    def stack_agreement_problems(self) -> list[dict]:
         """A table has one long form: the rows of an object, in the shard and already in the
         registry but for those the shard replaces, carry the same stack."""
         registry = self.canonical(TABLES['registry'])
@@ -191,9 +191,9 @@ class Merger:
         rows = pd.concat([registry[~replaced], self.shard])
         stacks = rows.groupby(['source', 'object'])['stack'].nunique()
         disagreeing = set(stacks[stacks > 1].index)
-        return self.flag(self.keysOf(self.shard).isin(disagreeing), 'stack', 'the rows of the object disagree')  # fmt: skip
+        return self.flag(self.keys_of(self.shard).isin(disagreeing), 'stack', 'the rows of the object disagree')  # fmt: skip
 
-    def licenseProblems(self) -> list[dict]:
+    def license_problems(self) -> list[dict]:
         """Every registry source's license is in the lookup, the shard's and those merged
         earlier, since the merge rewrites every row's license."""
         merged = set(self.canonical(TABLES['registry'])['source'])
@@ -202,7 +202,7 @@ class Merger:
         labels = named & set(self.frame.sources)
         problems = []
         for label in sorted(labels):
-            verbatim = self.verbatimLicense(label)
+            verbatim = self.verbatim_license(label)
             problem = {'line': '', 'key': label, 'column': 'license', 'value': verbatim or ''}
             if verbatim is None:
                 problems.append(problem | {'problem': 'no license: key in sources.yaml'})
@@ -210,7 +210,7 @@ class Merger:
                 problems.append(problem | {'problem': 'not in the license lookup'})
         return problems
 
-    def verbatimLicense(self, label: str) -> str | None:
+    def verbatim_license(self, label: str) -> str | None:
         """The source's `license:` key, else the `License` field of its CRAN package's
         DESCRIPTION, verbatim (base R's has none, so `datasets` carries a key); None for a git
         or url source nobody has looked at."""
@@ -222,18 +222,20 @@ class Merger:
             return re.search(r'^License:\s*(.+)$', description, re.MULTILINE).group(1)
         return None
 
-    def rivalProblems(self) -> list[dict]:
+    def rival_problems(self) -> list[dict]:
         rival = TABLES[RIVALS[self.table.name]]
-        taken = self.objectsIn(rival)
-        return self.flag(self.keysOf(self.shard).isin(taken), 'object', f'also in {rival.name}.csv')
+        taken = self.objects_in(rival)
+        return self.flag(
+            self.keys_of(self.shard).isin(taken), 'object', f'also in {rival.name}.csv'
+        )
 
-    def unknownObjects(self) -> list[dict]:
+    def unknown_objects(self) -> list[dict]:
         """An object is dropped or given a verdict only where the census holds it."""
-        known = self.objectsIn(TABLES['registry']) | self.objectsIn(TABLES['excluded'])
-        unknown = ~self.keysOf(self.shard).isin(known)
+        known = self.objects_in(TABLES['registry']) | self.objects_in(TABLES['excluded'])
+        unknown = ~self.keys_of(self.shard).isin(known)
         return self.flag(unknown, 'object', 'not in registry.csv or excluded.csv')
 
-    def flatResponseProblems(self) -> list[dict]:
+    def flat_response_problems(self) -> list[dict]:
         """A flat table's response is `none`, or a column of its loaded table that shows what its
         type says."""
         problems = []
@@ -247,14 +249,14 @@ class Merger:
             elif response_type == '':
                 problems.append(self.problem(line, 'response_type', 'required'))
             else:
-                problems += self.responseProblems(line, table, response, response_type, trials)
+                problems += self.response_problems(line, table, response, response_type, trials)
         return problems
 
-    def objectsIn(self, table: Table) -> set[Key]:
-        return set(self.keysOf(self.canonical(table)))
+    def objects_in(self, table: Table) -> set[Key]:
+        return set(self.keys_of(self.canonical(table)))
 
     @staticmethod
-    def keysOf(rows: pd.DataFrame) -> pd.Series:
+    def keys_of(rows: pd.DataFrame) -> pd.Series:
         """Each row's (source, object), on the rows' index."""
         return pd.Series(list(zip(rows['source'], rows['object'])), index=rows.index)
 
@@ -264,7 +266,7 @@ class Merger:
         path = self.file(table.name)
         if not path.exists():
             return pd.DataFrame(columns=table.columns)
-        return readCsv(path).reindex(columns=table.columns, fill_value='')
+        return read_csv(path).reindex(columns=table.columns, fill_value='')
 
     def file(self, name: str) -> Path:
         dir = self.registry if name in CENSUS else self.survey
@@ -286,44 +288,44 @@ class Merger:
     # ---------------------------------------------------------------------------------
     # validate against the loaded tables
     # ---------------------------------------------------------------------------------
-    def validateAgainstTables(self) -> list[dict]:
+    def validate_against_tables(self) -> list[dict]:
         """Every reading the data can contradict, row by row: the source and object exist,
         every named column exists, the grouping factors group, the response is what it says. A
         row the grammar refuses is read again at the next merge."""
-        blank = {c: '' for c in self.table.scriptColumns}
+        blank = {c: '' for c in self.table.script_columns}
         problems = []
         for line, cells in self.shard.iterrows():
             if not Row.refusals(cells.to_dict()):
-                problems += self.validateRow(line, Row.parse(blank | cells.to_dict()))
+                problems += self.validate_row(line, Row.parse(blank | cells.to_dict()))
         return problems
 
-    def validateRow(self, line: int, row: Row) -> list[dict]:
+    def validate_row(self, line: int, row: Row) -> list[dict]:
         if row.source not in self.frame.sources:
             return [self.problem(line, 'source', 'not in sources.yaml')]
         if row.object not in self.objects(row.source):
             return [self.problem(line, 'object', f'not an object of {row.source}')]
         source = self.frame.sources[row.source]
         wide = self.loader.load(source, row.object)
-        problems = self.stackProblems(line, row, wide)
+        problems = self.stack_problems(line, row, wide)
         if problems:
             return problems
         untyped = self.loader.load(source, row.object, stack=row.stack)
-        problems = self.missingColumns(line, row, set(untyped.columns))
+        problems = self.missing_columns(line, row, set(untyped.columns))
         if problems:
             return problems
-        problems = self.codeProblems(line, row, untyped)
+        problems = self.code_problems(line, row, untyped)
         if problems:
             return problems
         loaded = self.loader.load(source, row.object, row.types, row.stack, row.missing)
-        table = withComposites(loaded, row.grouping_factors)
-        problems += self.groupingProblems(line, row, table)
-        problems += self.responseProblems(line, table, row.response, row.response_type, row.trials)
+        table = with_composites(loaded, row.grouping_factors)
+        problems += self.grouping_problems(line, row, table)
+        problems += self.response_problems(line, table, row.response, row.response_type, row.trials)
         return problems
 
     def objects(self, label: str) -> dict[str, DataObject]:
         return {o.name: o for o in self.loader.objects(self.frame.sources[label])}
 
-    def stackProblems(self, line: int, row: Row, wide: pd.DataFrame) -> list[dict]:
+    def stack_problems(self, line: int, row: Row, wide: pd.DataFrame) -> list[dict]:
         """The stack's own names, on the wide table: every measure's columns exist, a measure
         is named as no column outside the stack and the occasion as no column at all, since the
         stack would write it twice, and an existing unit column names each wide row once, as R's
@@ -345,7 +347,7 @@ class Merger:
             problems.append(self.problem(line, 'stack', f'{row.stack.idvar} repeats a value'))
         return problems
 
-    def missingColumns(self, line: int, row: Row, columns: set[str]) -> list[dict]:
+    def missing_columns(self, line: int, row: Row, columns: set[str]) -> list[dict]:
         """Every column a row names, with the shard column it was named in."""
         named = [('response', row.response), ('trials', row.trials)]
         for col in COLUMN_LIST_COLUMNS:
@@ -361,7 +363,7 @@ class Merger:
             if name != '' and name not in columns
         ]
 
-    def codeProblems(self, line: int, row: Row, untyped: pd.DataFrame) -> list[dict]:
+    def code_problems(self, line: int, row: Row, untyped: pd.DataFrame) -> list[dict]:
         """A missing code no value of its column equals, by the loader's own reading of it:
         the column gains no missing value. A load reads one code per column, so a survey table
         with codes in dozens of columns is loaded once per code of its longest list."""
@@ -379,7 +381,7 @@ class Merger:
                     problems.append(self.problem(line, 'missing', f'no value of {column} equals {code}'))  # fmt: skip
         return problems
 
-    def groupingProblems(self, line: int, row: Row, table: pd.DataFrame) -> list[dict]:
+    def grouping_problems(self, line: int, row: Row, table: pd.DataFrame) -> list[dict]:
         """A grouping factor has at least two levels and a level with two or more rows."""
         problems = []
         for factor in row.grouping_factors:
@@ -392,26 +394,26 @@ class Merger:
                 )
         return problems
 
-    def responseProblems(
+    def response_problems(
         self, line: int, table: pd.DataFrame, response: str, response_type: str, trials: str
     ) -> list[dict]:
         """The response column shows what its declared type says."""
-        complaint = self.responseComplaint(response_type, table[response].dropna())
+        complaint = self.response_complaint(response_type, table[response].dropna())
         problems = []
         if complaint is not None:
             problems.append(self.problem(line, 'response_type', f'{response} {complaint}'))
         if response_type == 'binomial':
-            problems += self.trialsProblems(line, table, response, trials)
+            problems += self.trials_problems(line, table, response, trials)
         return problems
 
     @staticmethod
-    def responseComplaint(kind: str, values: pd.Series) -> str | None:
+    def response_complaint(kind: str, values: pd.Series) -> str | None:
         """What the response column fails to show of its declared type; None when it fits."""
         if kind == 'continuous' and not pd.api.types.is_numeric_dtype(values):
             return 'is not numeric'
         if kind == 'binary' and values.nunique() != 2:
             return 'does not have two distinct values'
-        if kind in ('count', 'binomial') and not Merger.isCount(values):
+        if kind in ('count', 'binomial') and not Merger.is_count(values):
             return 'is not integer-valued'
         if kind == 'ordinal' and values.nunique() < MIN_ORDINAL_LEVELS:
             return f'has fewer than {MIN_ORDINAL_LEVELS} levels'
@@ -422,18 +424,18 @@ class Merger:
         return None
 
     @staticmethod
-    def isCount(values: pd.Series) -> bool:
+    def is_count(values: pd.Series) -> bool:
         if not pd.api.types.is_numeric_dtype(values):
             return False
         return bool(((values >= 0) & (values == values.round())).all())
 
-    def trialsProblems(
+    def trials_problems(
         self, line: int, table: pd.DataFrame, response: str, trials: str
     ) -> list[dict]:
         """A binomial response names integer trials it never exceeds."""
         if trials == '':
             return [self.problem(line, 'trials', 'binomial names its trials')]
-        if not self.isCount(table[trials].dropna()):
+        if not self.is_count(table[trials].dropna()):
             return [self.problem(line, 'trials', f'{trials} is not integer-valued')]
         if (table[response] > table[trials]).any():
             return [self.problem(line, 'trials', f'{response} exceeds {trials}')]
@@ -444,53 +446,53 @@ class Merger:
     # ---------------------------------------------------------------------------------
     def upsert(self) -> None:
         """Upsert on the row key: existing keys are replaced in place, new rows appended."""
-        self.fillScriptColumns()
+        self.fill_script_columns()
         old = self.canonical(self.table)
         shard = self.shard
         if self.table.name == 'dropped':
-            shard = shard[self.inCensus()]
+            shard = shard[self.in_census()]
         new = shard.reindex(columns=self.table.columns).reset_index(drop=True)
         key = list(self.table.key)
         # groups in order of first appearance: a replaced key keeps its place
         merged = pd.concat([old, new]).groupby(key, sort=False).last().reset_index()[old.columns]
         if self.table.name == 'registry':
-            merged = self.withLicenses(merged)
+            merged = self.with_licenses(merged)
         self.replaced = len(old) + len(new) - len(merged)
         self.added = len(new) - self.replaced
         self.merged = merged.reset_index(drop=True)
-        writeCsv(self.merged, self.file(self.table.name))
+        write_csv(self.merged, self.file(self.table.name))
 
-    def fillScriptColumns(self) -> None:
-        if 'tier' in self.table.scriptColumns:
+    def fill_script_columns(self) -> None:
+        if 'tier' in self.table.script_columns:
             self.shard['tier'] = self.shard['source'].map(self.frame.tiers)
-        if 'reader' in self.table.scriptColumns:
-            self.shard['reader'] = [self.objects(s)[o].reader for s, o in self.keysOf(self.shard)]
-        if 'sources' in self.table.scriptColumns:
+        if 'reader' in self.table.script_columns:
+            self.shard['reader'] = [self.objects(s)[o].reader for s, o in self.keys_of(self.shard)]
+        if 'sources' in self.table.script_columns:
             self.shard['sources'] = self.shard['source'] + ':' + self.shard['object']
 
-    def inCensus(self) -> pd.Series:
+    def in_census(self) -> pd.Series:
         """A dropped object the loader no longer enumerates can never be re-filed, so its key
         leaves every file instead of waiting in dropped.csv (#14)."""
-        present = [o in self.objects(s) for s, o in self.keysOf(self.shard)]
+        present = [o in self.objects(s) for s, o in self.keys_of(self.shard)]
         return pd.Series(present, index=self.shard.index)
 
-    def withLicenses(self, registry: pd.DataFrame) -> pd.DataFrame:
+    def with_licenses(self, registry: pd.DataFrame) -> pd.DataFrame:
         """Every row's license, rows merged earlier too: a license is its source's, so a
         corrected key reaches every row of the source at the next merge."""
         licenses = {
-            label: LICENSES[self.verbatimLicense(label)] for label in set(registry['source'])
+            label: LICENSES[self.verbatim_license(label)] for label in set(registry['source'])
         }
         return registry.assign(license=registry['source'].map(licenses))
 
     def supersede(self) -> None:
         """The shard's objects leave the files this merge wins over."""
-        objects = set(self.keysOf(self.shard)) if 'source' in self.shard else set()
+        objects = set(self.keys_of(self.shard)) if 'source' in self.shard else set()
         for name in SUPERSEDES[self.table.name]:
             path = self.file(name)
             if not path.exists():
                 continue
-            rows = readCsv(path)
-            writeCsv(rows[~self.keysOf(rows).isin(objects)], path)
+            rows = read_csv(path)
+            write_csv(rows[~self.keys_of(rows).isin(objects)], path)
 
     # ---------------------------------------------------------------------------------
     # reconcile duplicates: fold confirmed groups, flag new candidates
@@ -502,16 +504,16 @@ class Merger:
             return
         registry = self.canonical(TABLES['registry'])
         duplicates = self.canonical(TABLES['duplicates'])
-        registry = self.fold(registry, self.sameGroups(duplicates))
-        flagged = self.flagCandidates(registry, duplicates)
-        writeCsv(registry, self.file('registry'))
+        registry = self.fold(registry, self.same_groups(duplicates))
+        flagged = self.flag_candidates(registry, duplicates)
+        write_csv(registry, self.file('registry'))
         if len(duplicates) + len(flagged) > 0:
             duplicates = pd.concat([duplicates, pd.DataFrame(flagged)]).reset_index(drop=True)
-            writeCsv(duplicates, self.file('duplicates'))
+            write_csv(duplicates, self.file('duplicates'))
         self.flagged = len(flagged)
 
     @staticmethod
-    def sameGroups(duplicates: pd.DataFrame) -> list[set[Key]]:
+    def same_groups(duplicates: pd.DataFrame) -> list[set[Key]]:
         """Connected components of the `same` pairs (radon in three sources is one group)."""
         groups: list[set[Key]] = []
         same = duplicates[duplicates['verdict'] == 'same']
@@ -528,7 +530,7 @@ class Merger:
         """Each confirmed group becomes the row(s) of its earliest member in the registry,
         `sources` listing every member of the group, present or already folded away; the
         other present members' rows leave the registry."""
-        keys = self.keysOf(registry)
+        keys = self.keys_of(registry)
         sources = registry['source'] + ':' + registry['object']
         keep = pd.Series(True, index=registry.index)
         for group in groups:
@@ -541,21 +543,21 @@ class Merger:
             sources = sources.where(keys != present[0], listed)
         return registry.assign(sources=sources)[keep].reset_index(drop=True)
 
-    def flagCandidates(self, registry: pd.DataFrame, duplicates: pd.DataFrame) -> list[dict]:
+    def flag_candidates(self, registry: pd.DataFrame, duplicates: pd.DataFrame) -> list[dict]:
         """Pairs of registry objects that may be copies and no verdict row covers yet, earliest
         tier first."""
         profiles = {}
-        stacks = dict(zip(self.keysOf(registry), registry['stack']))  # one per object
-        for label, name in sorted(set(self.keysOf(registry)), key=self.frame.rank):
+        stacks = dict(zip(self.keys_of(registry), registry['stack']))  # one per object
+        for label, name in sorted(set(self.keys_of(registry)), key=self.frame.rank):
             if (label, name) not in self.profiles:
-                stack = parseStack(stacks[label, name])
+                stack = parse_stack(stacks[label, name])
                 table = self.loader.load(self.frame.sources[label], name, stack=stack)
-                self.profiles[label, name] = copies.profileTable(table)
+                self.profiles[label, name] = copies.profile_table(table)
             profiles[label, name] = self.profiles[label, name]
         first = zip(duplicates['source_a'], duplicates['object_a'])
         second = zip(duplicates['source_b'], duplicates['object_b'])
         decided = set(zip(first, second))  # pairs are stored earliest tier first too
-        undecided = [(a, b) for a, b in copies.findPairs(profiles) if (a, b) not in decided]
+        undecided = [(a, b) for a, b in copies.find_pairs(profiles) if (a, b) not in decided]
         return [
             {'source_a': a[0], 'object_a': a[1], 'source_b': b[0], 'object_b': b[1], 'verdict': 'flagged', 'notes': ''}
             for a, b in undecided
@@ -564,7 +566,7 @@ class Merger:
     # ---------------------------------------------------------------------------------
     # manifest: registry -> manifest.csv
     # ---------------------------------------------------------------------------------
-    def writeManifest(self) -> None:
+    def write_manifest(self) -> None:
         """The file each registry object loads from, with its digest and size (#4).
         A flat verdict or response changes no registry row, so its merge leaves the manifest."""
         if self.table.name in FLAT:
@@ -577,7 +579,7 @@ class Merger:
             sha256 = hashlib.sha256(data).hexdigest()
             rows.append({'source': label, 'object': name, 'file': file, 'sha256': sha256, 'size': len(data)})  # fmt: skip
         manifest = pd.DataFrame(rows, columns=MANIFEST_COLUMNS)
-        writeCsv(manifest, self.registry / 'manifest.csv')
+        write_csv(manifest, self.registry / 'manifest.csv')
 
     # ---------------------------------------------------------------------------------
     # report
@@ -609,5 +611,5 @@ if __name__ == '__main__':
         merger.upsert()
         merger.supersede()
         merger.reconcile()
-        merger.writeManifest()
+        merger.write_manifest()
         merger.report()

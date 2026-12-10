@@ -7,12 +7,12 @@ import subprocess
 import numpy as np
 import pandas as pd
 import pytest
-from mixedbench.frequentist import Fit, buildDesign, fit, lme4
+from mixedbench.frequentist import Fit, build_design, fit, lme4
 
 TIMEOUT = 60  # seconds, far above what these fits take
 
 
-def balancedOneWay() -> pd.DataFrame:
+def balanced_one_way() -> pd.DataFrame:
     """Six groups of five rows, the groups spread well beyond the rows within them."""
     rng = np.random.default_rng(1)
     g = np.repeat([f'g{j}' for j in range(6)], 5)
@@ -20,7 +20,7 @@ def balancedOneWay() -> pd.DataFrame:
     return pd.DataFrame({'g': g, 'y': y})
 
 
-def flatGroups() -> pd.DataFrame:
+def flat_groups() -> pd.DataFrame:
     """Six groups of the same five responses, so the groups spread by nothing: τ² is 0.
     `z` is negative beside each group's mean, so a log drops those rows and leaves the means."""
     g = np.repeat([f'g{j}' for j in range(6)], 5)
@@ -29,7 +29,7 @@ def flatGroups() -> pd.DataFrame:
     return pd.DataFrame({'g': g, 'y': y, 'z': z})
 
 
-def crossedLarge() -> pd.DataFrame:
+def crossed_large() -> pd.DataFrame:
     """20,000 rows over two crossed factors of 2,000 and 500 groups, a slope on the first:
     seconds of lme4's work."""
     rng = np.random.default_rng(2)
@@ -54,7 +54,7 @@ def generalized(family: str) -> pd.DataFrame:
     return pd.DataFrame({'g': [f'g{j}' for j in g], 'x': x, 'y': y})
 
 
-def insightDistributionVariance(dir, formula: str, family: str) -> float:
+def insight_distribution_variance(dir, formula: str, family: str) -> float:
     """insight's distribution variance of the same model, fitted to the table `fit` wrote."""
     script = (
         'args <- commandArgs(trailingOnly = TRUE); '
@@ -74,7 +74,7 @@ def test_a_balanced_one_way_design_returns_the_closed_form_reml_estimates(tmp_pa
     chapter 3): σ²_ε is the within mean square MSW, τ² = (MSB − MSW) / n, and the intercept is the
     grand mean with variance MSB / (m n). The random variance is τ², a constant predictor carries
     no fixed variance, and η adds each group's shrunken deviation to the grand mean."""
-    table = balancedOneWay()
+    table = balanced_one_way()
     m, n = 6, 5
     group_means = table['g'].map(table.groupby('g')['y'].mean())
     grand = table['y'].mean()
@@ -103,7 +103,7 @@ def test_the_linear_predictor_adds_the_offset(tmp_path):
     """sd(η̂) and max |η̂| read η̂ with the offset, as lme4 predicts on the link scale.
     Flat groups leave no group spread, so η̂ is their mean 10 plus the offset, -15 at its largest."""
     offset = np.linspace(-25, 0, 30)
-    flat = flatGroups()
+    flat = flat_groups()
     table = flat.assign(o=offset, y=flat['y'] + offset)
 
     fitted = fit(table, 'y ~ 1 + offset(o) + (1 | g)', 'gaussian', tmp_path, TIMEOUT)
@@ -123,7 +123,7 @@ def test_the_linear_predictor_adds_the_offset(tmp_path):
 )
 def test_a_categorical_column_reaches_lme4_with_its_levels_in_order(tmp_path, ordered, names):
     """R would sort `c`, `a`, `b` itself and take `a` as the reference."""
-    table = balancedOneWay()
+    table = balanced_one_way()
     levels = pd.CategoricalDtype(['c', 'a', 'b'], ordered=ordered)
     categorical = table.assign(x=pd.Series(['a', 'b', 'c'] * 10).astype(levels))
 
@@ -136,10 +136,10 @@ def test_a_categorical_column_reaches_lme4_with_its_levels_in_order(tmp_path, or
 @pytest.mark.parametrize(
     ('table', 'formula', 'timeout', 'status', 'message', 'estimated'),
     [
-        pytest.param(flatGroups, 'y ~ 1 + (1 | g)', TIMEOUT, 'singular', '', True, id='a variance at its bound is singular, lme4\'s note muffled'),
-        pytest.param(flatGroups, 'y ~ log(z) + (1 | g)', TIMEOUT, 'warning', 'NaNs produced', True, id='a warning outranks the singular fit it comes with'),
-        pytest.param(flatGroups, 'y ~ s(z) + (1 | g)', TIMEOUT, 'error', 'could not find function "s"', False, id='a formula lme4 refuses is an error with its message'),
-        pytest.param(crossedLarge, 'y ~ x + (x | g) + (1 | h)', 0.1, 'timeout', 'reached elapsed time limit', False, id='a fit stopped at its limit is a timeout'),
+        pytest.param(flat_groups, 'y ~ 1 + (1 | g)', TIMEOUT, 'singular', '', True, id='a variance at its bound is singular, lme4\'s note muffled'),
+        pytest.param(flat_groups, 'y ~ log(z) + (1 | g)', TIMEOUT, 'warning', 'NaNs produced', True, id='a warning outranks the singular fit it comes with'),
+        pytest.param(flat_groups, 'y ~ s(z) + (1 | g)', TIMEOUT, 'error', 'could not find function "s"', False, id='a formula lme4 refuses is an error with its message'),
+        pytest.param(crossed_large, 'y ~ x + (x | g) + (1 | h)', 0.1, 'timeout', 'reached elapsed time limit', False, id='a fit stopped at its limit is a timeout'),
     ],
 )  # fmt: skip
 def test_a_fit_ends_with_the_worst_status_that_applies_and_its_message(
@@ -157,7 +157,7 @@ def test_a_fit_ends_with_the_worst_status_that_applies_and_its_message(
 
 def test_a_formula_without_a_random_term_is_recorded_without_a_fit(tmp_path):
     """A model documented in words names no grouping factor, so R never runs."""
-    fitted = fit(balancedOneWay(), 'y ~ a nonlinear model in time', 'gaussian', tmp_path, TIMEOUT)
+    fitted = fit(balanced_one_way(), 'y ~ a nonlinear model in time', 'gaussian', tmp_path, TIMEOUT)
 
     assert fitted == Fit('no_formula')
     assert list(tmp_path.iterdir()) == []
@@ -182,14 +182,14 @@ def test_a_generalized_fit_has_no_residual_sd_and_adds_the_family_variance(
     fitted = fit(generalized(family), formula, family, tmp_path, TIMEOUT)
 
     assert (fitted.status, fitted.sigma) == ('ok', None)
-    expected = insightDistributionVariance(tmp_path, formula, r_family)
+    expected = insight_distribution_variance(tmp_path, formula, r_family)
     assert fitted.sigma2_distribution == pytest.approx(expected, rel=1e-6)
 
 
 @pytest.mark.lme4
 def test_a_model_without_fixed_effects_has_none_and_no_fixed_variance(tmp_path):
     """`y ~ 0 + (1 | g)` leaves the mean to the groups, as rethinking's Prussian horse kicks do."""
-    fitted = fit(balancedOneWay(), 'y ~ 0 + (1 | g)', 'gaussian', tmp_path, TIMEOUT)
+    fitted = fit(balanced_one_way(), 'y ~ 0 + (1 | g)', 'gaussian', tmp_path, TIMEOUT)
 
     assert (fitted.status, fitted.fixed, fitted.sigma2_fixed) == ('ok', {}, 0)
 
@@ -212,7 +212,7 @@ def test_a_binary_response_of_text_fits_as_its_0_1_coding(tmp_path):
 def test_text_columns_of_different_values_compare_in_the_formula(tmp_path):
     """olympics' same-country indicator `I(pcountry == jcountry)`:
     as factors of different levels, R refuses to compare them."""
-    table = balancedOneWay()
+    table = balanced_one_way()
     table['a'] = ['x', 'y', 'z'] * 10
     table['b'] = ['x', 'w'] * 15
 
@@ -227,7 +227,7 @@ def test_a_fit_by_another_lme4_than_the_pin_raises(tmp_path, monkeypatch):
     monkeypatch.setattr(lme4, 'LME4', '0.0.0')
 
     with pytest.raises(RuntimeError, match='differs from the pin 0.0.0'):
-        fit(balancedOneWay(), 'y ~ 1 + (1 | g)', 'gaussian', tmp_path, TIMEOUT)
+        fit(balanced_one_way(), 'y ~ 1 + (1 | g)', 'gaussian', tmp_path, TIMEOUT)
 
 
 @pytest.mark.lme4
@@ -282,7 +282,7 @@ def test_a_message_is_one_line(tmp_path):
     """R's parse error points at the formula over three lines; fits.csv keeps a cell per line."""
     formula = 'y ~ 1 + (1 | g), a note'
 
-    fitted = fit(balancedOneWay(), formula, 'gaussian', tmp_path, TIMEOUT)
+    fitted = fit(balanced_one_way(), formula, 'gaussian', tmp_path, TIMEOUT)
 
     assert fitted.message == "<text>:1:16: unexpected ',' 1: y ~ 1 + (1 | g), ^"
 
@@ -349,7 +349,7 @@ def test_a_fit_without_estimates_has_no_partition() -> None:
 # ==============================================================================================
 
 
-def designTable() -> pd.DataFrame:
+def design_table() -> pd.DataFrame:
     """Ten rows: `x` missing on row 2, `diet` of levels c < a < b, an offset `o`,
     `g` of three groups and `h` of two."""
     return pd.DataFrame(
@@ -376,7 +376,7 @@ def test_the_design_holds_the_kept_rows_x_the_offset_and_each_factors_z_in_lme4s
     a = [1, 0, 1, 0, 0, 1, 0, 0, 1]
     b = [0, 1, 0, 1, 0, 0, 1, 0, 0]
 
-    built = buildDesign(designTable(), formula, 'gaussian')
+    built = build_design(design_table(), formula, 'gaussian')
 
     assert built.rows.tolist() == kept
     assert built.y.tolist() == [1.2, 0.4, 3.1, -0.7, 0.9, 2.4, 4.0, 0.3, 3.3]
@@ -395,7 +395,7 @@ def test_the_design_holds_the_kept_rows_x_the_offset_and_each_factors_z_in_lme4s
 @pytest.mark.lme4
 def test_the_design_of_a_model_without_fixed_effects_has_an_x_without_columns() -> None:
     """lme4's X of `y ~ 0 + (1 | g)` has no column names, which R once refused to write (#207)."""
-    built = buildDesign(designTable(), 'y ~ 0 + (1 | g)', 'gaussian')
+    built = build_design(design_table(), 'y ~ 0 + (1 | g)', 'gaussian')
 
     assert built.columns == ()
     assert built.X.shape == (10, 0)
@@ -416,5 +416,5 @@ def test_the_design_reads_a_text_or_categorical_response_as_the_fit_does(
     response: list | pd.Categorical, y: list[int]
 ) -> None:
     """glmer reads a binary response's first level as 0, so tabdgp's mean of y is the fit's."""
-    built = buildDesign(designTable().assign(y=response), 'y ~ x + (1 | g)', 'bernoulli')
+    built = build_design(design_table().assign(y=response), 'y ~ x + (1 | g)', 'bernoulli')
     assert built.y.tolist() == [y[i] for i in built.rows]

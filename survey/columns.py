@@ -3,9 +3,9 @@
 pipeline:
 ---------
 a measurer
--> each column's largest rank correlation                       measureMaxAbsRho
--> its type, level and membership                               measureColumn
--> its missing share and the quirk statistics its kind defines  measureShape
+-> each column's largest rank correlation                       measure_max_abs_rho
+-> its type, level and membership                               measure_column
+-> its missing share and the quirk statistics its kind defines  measure_shape
 """
 
 from __future__ import annotations
@@ -37,31 +37,31 @@ COLUMN_COLUMNS = (
 # columns.csv: rank correlations -> type and level -> missing share and quirk statistics
 # =====================================================================================
 def measure(measurer: Measurer) -> list[dict]:
-    rho = measureMaxAbsRho(measurer.table, measurer.column_types)
+    rho = measure_max_abs_rho(measurer.table, measurer.column_types)
     columns = []
     for column in measurer.column_names:
         key = {'column': column}
-        measured = measureColumn(measurer, column) | {'max_abs_rho': rho[column]}
+        measured = measure_column(measurer, column) | {'max_abs_rho': rho[column]}
         columns.append(measurer.identity | key | measured)
     return columns
 
 
-def measureMaxAbsRho(table: pd.DataFrame, column_types: dict[str, tuple]) -> pd.Series:
+def measure_max_abs_rho(table: pd.DataFrame, column_types: dict[str, tuple]) -> pd.Series:
     """Each typed column's largest |Spearman| with another, pairwise complete. A categorical
     column has no order to rank, so it takes no part. Blank with no partner or when constant."""
     ranked = {}
     for column, (kind, _) in column_types.items():
         if kind != 'categorical':
-            ranked[column] = codeColumn(table[column], kind)
+            ranked[column] = code_column(table[column], kind)
     codes = pd.DataFrame(ranked, index=table.index).to_numpy(dtype=float)  # (n, d)
     observed = np.isfinite(codes)  # (n, d); pandas leaves an infinity out too
     largest = np.full(codes.shape[1], np.nan)  # (d,), nan only without a partner
     # a pair ranks over the rows both columns observe, so columns observing the same rows rank
     # together, and each pair of their patterns takes one matrix product, not one per pair;
     # positions, not labels, since a table may hold hundreds of patterns
-    for a, b in itertools.combinations_with_replacement(_groupByPattern(observed), 2):
+    for a, b in itertools.combinations_with_replacement(_group_by_pattern(observed), 2):
         rows = observed[:, a[0]] & observed[:, b[0]]  # (n,)
-        rho = _rankCorrelations(codes[np.ix_(rows, a)], codes[np.ix_(rows, b)])  # (|a|, |b|)
+        rho = _rank_correlations(codes[np.ix_(rows, a)], codes[np.ix_(rows, b)])  # (|a|, |b|)
         if a is b:
             np.fill_diagonal(rho, np.nan)  # a column is no partner of itself
         largest[a] = np.fmax(largest[a], np.fmax.reduce(rho, axis=1, initial=np.nan))
@@ -69,7 +69,7 @@ def measureMaxAbsRho(table: pd.DataFrame, column_types: dict[str, tuple]) -> pd.
     return pd.Series(largest, index=list(ranked)).round(4).reindex(list(column_types))
 
 
-def _groupByPattern(observed: np.ndarray) -> list[list[int]]:
+def _group_by_pattern(observed: np.ndarray) -> list[list[int]]:
     """The column positions by the rows they observe, one list per pattern of gaps."""
     patterns = {}
     for position in range(observed.shape[1]):
@@ -78,7 +78,7 @@ def _groupByPattern(observed: np.ndarray) -> list[list[int]]:
     return list(patterns.values())
 
 
-def _rankCorrelations(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+def _rank_correlations(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     """|Spearman| of each column of x with each of y over their rows, as pandas computes it:
     Pearson's r of average ranks, centered on their mean, (n + 1) / 2. Blank where constant."""
     middle = (len(x) + 1) / 2
@@ -94,7 +94,7 @@ def _rankCorrelations(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     return np.abs(rho, out=rho)
 
 
-def codeColumn(values: pd.Series, kind: str) -> pd.Series:
+def code_column(values: pd.Series, kind: str) -> pd.Series:
     """A continuous column as loaded, a binary or ordered one by the codes of its present
     levels. A missing value stays missing."""
     if kind == 'continuous':
@@ -104,7 +104,7 @@ def codeColumn(values: pd.Series, kind: str) -> pd.Series:
     return codes.where(codes >= 0)  # -1 codes a missing value
 
 
-def measureColumn(measurer: Measurer, column: str) -> dict:
+def measure_column(measurer: Measurer, column: str) -> dict:
     values = measurer.table[column]
     kind, levels = measurer.column_types[column]
     constant_within = [g for g in measurer.grouping_factors if column in measurer.group_level[g]]
@@ -114,10 +114,10 @@ def measureColumn(measurer: Measurer, column: str) -> dict:
         'level': 'group' if constant_within else 'within',
         'constant_within': ';'.join(constant_within),
         'in_model': 'yes' if column in measurer.row.covariates else 'no',
-    } | measureShape(values, kind)
+    } | measure_shape(values, kind)
 
 
-def measureShape(values: pd.Series, kind: str) -> dict:
+def measure_shape(values: pd.Series, kind: str) -> dict:
     """The missing share, then the statistics the column's kind defines over its present values."""
     shape = {'missing_share': round(float(values.isna().mean()), 4)}
     observed = values.dropna()
@@ -125,9 +125,9 @@ def measureShape(values: pd.Series, kind: str) -> dict:
         return shape
     shape['unique_share'] = round(observed.nunique() / len(observed), 4)
     if kind == 'continuous':
-        shape |= measureMoments(observed)
+        shape |= measure_moments(observed)
     if kind in ('continuous', 'ordered'):
-        shape |= measureBounds(observed, kind)
+        shape |= measure_bounds(observed, kind)
     if kind != 'continuous':
         counts = observed.value_counts()
         present = counts[counts > 0]  # a categorical may carry unused levels
@@ -135,7 +135,7 @@ def measureShape(values: pd.Series, kind: str) -> dict:
     return shape
 
 
-def measureMoments(values: pd.Series) -> dict:
+def measure_moments(values: pd.Series) -> dict:
     """Fisher's G1 and G2 and the share beyond four sample standard deviations.
     None for a constant column."""
     if values.nunique() < 2:
@@ -148,7 +148,7 @@ def measureMoments(values: pd.Series) -> dict:
     }
 
 
-def measureBounds(values: pd.Series, kind: str) -> dict:
+def measure_bounds(values: pd.Series, kind: str) -> dict:
     """The shares at the minimum, the maximum and zero; zero only for numeric values or levels."""
     bounds = {
         'min_share': round(float((values == values.min()).mean()), 4),

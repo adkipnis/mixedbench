@@ -6,12 +6,12 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-from conftest import writeLinkedSources
+from conftest import write_linked_sources
 from schema import REGISTRY
-from verify import SAMPLE_COLUMNS, Links, Verifier, _allocate, renderHelpPage
+from verify import SAMPLE_COLUMNS, Links, Verifier, _allocate, render_help_page
 
 
-def writeRegistry(registry: Path, rows: list[dict]) -> None:
+def write_registry(registry: Path, rows: list[dict]) -> None:
     """A registry.csv of the real shape, every column not given left empty."""
     registry.mkdir(parents=True, exist_ok=True)
     with open(registry / 'registry.csv', 'w', newline='') as f:
@@ -20,7 +20,7 @@ def writeRegistry(registry: Path, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
-def writeCandidates(path: Path, rows: list[dict]) -> None:
+def write_candidates(path: Path, rows: list[dict]) -> None:
     """A candidate list naming each row by its problem id; the columns the draw ignores stay out."""
     with open(path, 'w', newline='') as f:
         writer = csv.writer(f, quoting=csv.QUOTE_ALL)
@@ -29,7 +29,7 @@ def writeCandidates(path: Path, rows: list[dict]) -> None:
             writer.writerow([f'{row["source"]}/{row["object"]}/1', row['verified']])
 
 
-def writeManifest(registry: Path, files: list[tuple[str, str, str]]) -> None:
+def write_manifest(registry: Path, files: list[tuple[str, str, str]]) -> None:
     """A manifest.csv naming each object's file; the checksums and sizes the steps never read."""
     lines = ['source,object,file,sha256,size']
     for source, object, file in files:
@@ -37,12 +37,12 @@ def writeManifest(registry: Path, files: list[tuple[str, str, str]]) -> None:
     (registry / 'manifest.csv').write_text('\n'.join(lines) + '\n')
 
 
-def readRows(path: Path) -> list[dict]:
+def read_rows(path: Path) -> list[dict]:
     with open(path, newline='') as f:
         return list(csv.DictReader(f))
 
 
-def cellRows(tier: str, verified: str, n: int, source: str = '') -> list[dict]:
+def cell_rows(tier: str, verified: str, n: int, source: str = '') -> list[dict]:
     """`n` registry rows of one stratum, each its own object, its response naming the row."""
     source = source or f'{tier.lower()}_{verified}'
     return [
@@ -52,26 +52,26 @@ def cellRows(tier: str, verified: str, n: int, source: str = '') -> list[dict]:
     ]  # fmt: skip
 
 
-def strataFiles(registry: Path, candidates: Path) -> None:
+def strata_files(registry: Path, candidates: Path) -> None:
     """Five strata of candidates over 190 rows, hand-checked candidates and registry rows that
     are no candidates. Worked by hand: 100 rows at 100/190 of each stratum's size, 40 + 20 + 30
     + 8.95 + 1.05, the one row left over going to the largest remainder, T/high's: 40, 20, 30, 9
     and 1 rows."""
     strata = (
-        cellRows('R', 'high', 76)
-        + cellRows('R', 'second-reading', 38)
-        + cellRows('E', 'second-reading', 57)
-        + cellRows('T', 'high', 17)
-        + cellRows('O', 'second-reading', 2)
+        cell_rows('R', 'high', 76)
+        + cell_rows('R', 'second-reading', 38)
+        + cell_rows('E', 'second-reading', 57)
+        + cell_rows('T', 'high', 17)
+        + cell_rows('O', 'second-reading', 2)
     )
-    hand = cellRows('T', 'hand', 30)
-    refused = cellRows('R', 'high', 40, source='refused')
-    writeRegistry(registry, strata + hand + refused)
-    writeCandidates(candidates, strata + hand)
+    hand = cell_rows('T', 'hand', 30)
+    refused = cell_rows('R', 'high', 40, source='refused')
+    write_registry(registry, strata + hand + refused)
+    write_candidates(candidates, strata + hand)
     files = []
     for row in strata + hand + refused:
         files.append((row['source'], row['object'], f'{row["object"]}.csv'))
-    writeManifest(registry, files)
+    write_manifest(registry, files)
 
 
 def test_draw_allocates_the_unchecked_candidates_by_tier_and_verification(tmp_path):
@@ -83,12 +83,12 @@ def test_draw_allocates_the_unchecked_candidates_by_tier_and_verification(tmp_pa
     candidates = tmp_path / 'candidates.csv'
     survey = tmp_path / 'survey'
     survey.mkdir()
-    strataFiles(registry, candidates)
+    strata_files(registry, candidates)
     verifier = Verifier(registry, candidates, survey)
 
     verifier.draw()
 
-    sample = readRows(survey / 'sample.csv')
+    sample = read_rows(survey / 'sample.csv')
     strata = Counter(row['stratum'] for row in sample)
     assert strata == {
         'R/high': 40,
@@ -106,7 +106,7 @@ def test_draw_is_a_function_of_the_registry_the_candidates_and_the_seed(tmp_path
     from the committed files to check it."""
     registry = tmp_path / 'registry'
     candidates = tmp_path / 'candidates.csv'
-    strataFiles(registry, candidates)
+    strata_files(registry, candidates)
     texts = []
     for name in ('first', 'second'):
         survey = tmp_path / name
@@ -139,14 +139,14 @@ def test_allocate_gives_each_stratum_its_share_by_largest_remainder(sizes, size,
     assert _allocate(sizes, tuple(sizes), size) == quotas
 
 
-def writeHelp(registry: Path, source: str, object: str, text: str) -> None:
+def write_help(registry: Path, source: str, object: str, text: str) -> None:
     """A git object's name is its path in the tree, so its help page sits in subdirectories."""
     page = registry / 'help' / source / f'{object}.txt'
     page.parent.mkdir(parents=True, exist_ok=True)
     page.write_text(text)
 
 
-def handoffFiles(registry: Path, candidates: Path) -> None:
+def handoff_files(registry: Path, candidates: Path) -> None:
     """One candidate per source kind: a CRAN package, a git tree and a url archive, each with its
     `sources.yaml` entry, its manifest file and its cached help page."""
     rows = [
@@ -162,8 +162,8 @@ def handoffFiles(registry: Path, candidates: Path) -> None:
          'response': 'weight', 'response_type': 'continuous', 'confidence': 'low',
          'verified': 'second-reading'},
     ]  # fmt: skip
-    writeRegistry(registry, rows)
-    writeCandidates(candidates, rows)
+    write_registry(registry, rows)
+    write_candidates(candidates, rows)
     (registry / 'sources.yaml').write_text(
         'seed: 0\n'
         'tiers:\n'
@@ -173,7 +173,7 @@ def handoffFiles(registry: Path, candidates: Path) -> None:
         '    ros: {kind: git, name: https://github.com/avehtari/ROS-Examples, pin: abc123}\n'
         f'    rabe_hesketh: {{kind: url, name: https://www.stata-press.com/data/mlmus4/mlmus4.zip, pin: {"0" * 64}}}\n'
     )
-    writeManifest(
+    write_manifest(
         registry,
         [
             ('pens', 'herds', 'data/herds.rda'),
@@ -181,9 +181,9 @@ def handoffFiles(registry: Path, candidates: Path) -> None:
             ('rabe_hesketh', 'pig.dta', 'pig.dta'),
         ],
     )
-    writeHelp(registry, 'pens', 'herds', '\\name{herds}\n\\title{Weights of pigs by herd}\n')
-    writeHelp(registry, 'ros', 'Beauty/data/beauty.csv', '# first rows (of 463)\neval: float64\n')
-    writeHelp(registry, 'rabe_hesketh', 'pig.dta', '# Stata labels\nweight: Weight in kg\n')
+    write_help(registry, 'pens', 'herds', '\\name{herds}\n\\title{Weights of pigs by herd}\n')
+    write_help(registry, 'ros', 'Beauty/data/beauty.csv', '# first rows (of 463)\neval: float64\n')
+    write_help(registry, 'rabe_hesketh', 'pig.dta', '# Stata labels\nweight: Weight in kg\n')
 
 
 def test_handoff_names_page_and_download_urls_and_no_local_path(tmp_path):
@@ -194,7 +194,7 @@ def test_handoff_names_page_and_download_urls_and_no_local_path(tmp_path):
     candidates = tmp_path / 'candidates.csv'
     survey = tmp_path / 'survey'
     survey.mkdir()
-    handoffFiles(registry, candidates)
+    handoff_files(registry, candidates)
     verifier = Verifier(registry, candidates, survey)
     verifier.draw()
 
@@ -219,16 +219,16 @@ def test_handoff_names_page_and_download_urls_and_no_local_path(tmp_path):
     assert 'cache' not in text
 
 
-def unmergedVerifier(tmp_path: Path, rows: list[dict]) -> Verifier:
+def unmerged_verifier(tmp_path: Path, rows: list[dict]) -> Verifier:
     """A verifier over a sample of `kaggle_wine_reviews` rows, with no registry row or manifest
     behind them."""
     registry = tmp_path / 'registry'
     survey = tmp_path / 'survey'
     survey.mkdir()
-    writeRegistry(registry, [])
-    writeLinkedSources(registry, survey)
-    writeHelp(registry, 'kaggle_wine_reviews', 'winemag.csv', '# first rows\npoints: int64\n')
-    writeSample(survey, rows)
+    write_registry(registry, [])
+    write_linked_sources(registry, survey)
+    write_help(registry, 'kaggle_wine_reviews', 'winemag.csv', '# first rows\npoints: int64\n')
+    write_sample(survey, rows)
     return Verifier(registry, tmp_path / 'candidates.csv', survey)
 
 
@@ -240,7 +240,7 @@ def test_handoff_renders_a_reading_the_registry_does_not_hold_yet(tmp_path):
         formula='points ~ price + (1 | winery)',
     ) | {'stratum': 'O/low', 'batch': '1', 'file': 'winemag.csv', 'confidence': 'low',
          'notes': 'Reviews repeat within wineries.'}  # fmt: skip
-    verifier = unmergedVerifier(tmp_path, [wines])
+    verifier = unmerged_verifier(tmp_path, [wines])
 
     text = verifier.handoff(1)
 
@@ -259,7 +259,7 @@ def test_handoff_renders_a_stacked_reading_with_its_stack(tmp_path):
         'kaggle_wine_reviews', 'winemag.csv', response='points', grouping_factors='wine',
         formula='points ~ tasting + (1 | wine)', stack=stack,
     ) | {'stratum': 'O/low', 'batch': '1', 'file': 'winemag.csv'}  # fmt: skip
-    verifier = unmergedVerifier(tmp_path, [wines])
+    verifier = unmerged_verifier(tmp_path, [wines])
 
     text = verifier.handoff(1)
 
@@ -272,7 +272,7 @@ def test_handoff_renders_an_exclusion_by_its_reason_and_detail(tmp_path):
     excluded = {'source': 'kaggle_wine_reviews', 'object': 'winemag.csv', 'stratum': 'O/excluded',
                 'batch': '1', 'file': 'winemag.csv', 'reason': 'no grouping structure',
                 'detail': 'one row per review'}  # fmt: skip
-    verifier = unmergedVerifier(tmp_path, [excluded])
+    verifier = unmerged_verifier(tmp_path, [excluded])
 
     text = verifier.handoff(1)
 
@@ -296,7 +296,7 @@ def test_handoff_renders_the_documentation_the_call_and_the_source_page_where_a_
     plain = reading('kaggle_wine_reviews', 'winemag.csv', model_index='2') | {
         'stratum': 'O/low', 'batch': '1', 'file': 'winemag.csv',
     }  # fmt: skip
-    verifier = unmergedVerifier(tmp_path, [documented, plain])
+    verifier = unmerged_verifier(tmp_path, [documented, plain])
     source_page = tmp_path / 'registry/help/_sources/kaggle_wine_reviews.md'
     source_page.parent.mkdir()
     source_page.write_text('130k wine reviews\n')
@@ -312,7 +312,7 @@ def test_handoff_renders_the_documentation_the_call_and_the_source_page_where_a_
 
 @pytest.fixture
 def links(tmp_path: Path) -> Links:
-    writeLinkedSources(tmp_path, tmp_path)
+    write_linked_sources(tmp_path, tmp_path)
     return Links(tmp_path, tmp_path)
 
 
@@ -379,15 +379,15 @@ def test_links_name_a_page_and_a_download_per_kind_of_source(
     links, label, object, file, page, download
 ):
     """A batch is checked in the browser against the source itself, at its pin."""
-    assert links.resolveUrls(label, object, file) == (page, download)
+    assert links.resolve_urls(label, object, file) == (page, download)
 
 
 def test_a_help_page_longer_than_twenty_thousand_characters_is_cut(tmp_path):
     """A help page can hold a whole table, one in the flat frame 20 MB of it, which would drown
     the prompt, so it is cut and says where."""
-    writeHelp(tmp_path, 'pens', 'herds', 'x' * 20_000 + 'y')
+    write_help(tmp_path, 'pens', 'herds', 'x' * 20_000 + 'y')
 
-    text = renderHelpPage(tmp_path, 'pens', 'herds')
+    text = render_help_page(tmp_path, 'pens', 'herds')
 
     assert 'x' * 20_000 + '\n[cut at 20,000 characters]' in text
     assert 'xy' not in text
@@ -401,7 +401,7 @@ def reading(source: str, object: str, **fields: str) -> dict:
     return {'source': source, 'object': object, 'model_index': '1'} | base | fields
 
 
-def writeSample(survey: Path, rows: list[dict]) -> None:
+def write_sample(survey: Path, rows: list[dict]) -> None:
     with open(survey / 'sample.csv', 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=SAMPLE_COLUMNS, restval='', quoting=csv.QUOTE_ALL)
         writer.writeheader()
@@ -411,7 +411,7 @@ def writeSample(survey: Path, rows: list[dict]) -> None:
 def agreement(registry: Path, survey: Path) -> dict[str, dict[str, float]]:
     """The agreement table as pool -> column -> number."""
     Verifier(registry, survey / 'candidates.csv', survey).agree()
-    rows = readRows(survey / 'agreement.csv')
+    rows = read_rows(survey / 'agreement.csv')
     return {row.pop('pool'): {k: float(v) for k, v in row.items()} for row in rows}
 
 
@@ -432,8 +432,8 @@ def test_agree_gives_the_share_of_rows_whose_reading_stood_per_stratum_tier_veri
         reading('t', 'd') | {'stratum': 'T/second-reading'},
         reading('t', 'e') | {'stratum': 'T/second-reading'},
     ]
-    writeSample(survey, drawn)
-    writeRegistry(registry, [
+    write_sample(survey, drawn)
+    write_registry(registry, [
         reading('r', 'a'),
         reading('r', 'b', response='log_y'),
         reading('r', 'c', random_slopes='x||g'),
@@ -467,12 +467,14 @@ def test_agree_pools_a_survey_pass_sample_by_its_own_strata(tmp_path):
     registry = tmp_path / 'registry'
     survey = tmp_path / 'survey'
     survey.mkdir()
-    writeSample(survey, [
+    write_sample(survey, [
         reading('r', 'a') | {'stratum': 'published'},
         reading('r', 'b') | {'stratum': 'proposed'},
         reading('r', 'c') | {'stratum': 'proposed'},
     ])  # fmt: skip
-    writeRegistry(registry, [reading('r', 'a'), reading('r', 'b'), reading('r', 'c', response='z')])
+    write_registry(
+        registry, [reading('r', 'a'), reading('r', 'b'), reading('r', 'c', response='z')]
+    )
 
     table = agreement(registry, survey)
 
@@ -491,10 +493,10 @@ def test_agree_reads_lists_as_sets_terms_as_unordered_and_formulas_without_white
     drawn = {'grouping_factors': 'site;plot:site', 'covariates': 'x;z', 'interactions': 'x:z',
              'random_slopes': 'x|site;z||site', 'formula': 'y ~ x * z + (1 | site/plot)'}  # fmt: skip
     stratum = {'stratum': 'R/high'}
-    writeSample(survey, [reading('r', 'a') | drawn | stratum, reading('r', 'b') | drawn | stratum])
+    write_sample(survey, [reading('r', 'a') | drawn | stratum, reading('r', 'b') | drawn | stratum])
     rewritten = {'grouping_factors': 'site:plot;site', 'covariates': 'z;x', 'interactions': 'z:x',
                  'random_slopes': 'z||site;x|site', 'formula': 'y~x*z+(1|site/plot)'}  # fmt: skip
-    writeRegistry(registry, [
+    write_registry(registry, [
         reading('r', 'a') | drawn | rewritten,
         reading('r', 'b') | drawn | rewritten | {'covariates': 'x;z;w'},
     ])  # fmt: skip
@@ -515,8 +517,8 @@ def test_agree_counts_a_sampled_row_that_left_the_registry_as_disagreeing_everyw
     survey = tmp_path / 'survey'
     survey.mkdir()
     stratum = {'stratum': 'T/second-reading'}
-    writeSample(survey, [reading('t', 'kept') | stratum, reading('t', 'gone') | stratum])
-    writeRegistry(registry, [reading('t', 'kept')])
+    write_sample(survey, [reading('t', 'kept') | stratum, reading('t', 'gone') | stratum])
+    write_registry(registry, [reading('t', 'kept')])
 
     shares = agreement(registry, survey)['T/second-reading']
 
