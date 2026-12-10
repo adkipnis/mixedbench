@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: If you use mixedbench, please cite it as below.
-title: 'mixedbench: a benchmark of posterior approximation and prediction on real grouped data for generalized linear mixed models'
+title: 'MixedBench: a benchmark of posterior approximation and prediction on real grouped data'
 authors:
   - family-names: Kipnis
     given-names: Alex
