@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -42,6 +43,7 @@ ROW = Row(
     formula='y ~ x * sex + diet + grade + (x | block) + (1 | block:plot)', documented_prior='',
     published_model='yes', domain='test', confidence='high', verified='hand', notes='',
 )  # fmt: skip
+RANKS = [f'rank_{replication}' for replication in range(5)]  # one per replication
 
 
 def fixture_table() -> pd.DataFrame:
@@ -172,7 +174,7 @@ def test_a_grouping_factor_is_integer_coded_with_its_levels_listed() -> None:
         'block': ('A', 'B', 'C', 'D', 'E'),
         'block:plot': ('A:p1', 'A:p2', 'B:p1', 'B:p2', 'C:p1', 'D:p1', 'E:p1'),
     }
-    assert list(problem.table.columns) == [*problem.design[:-1], 'y', 'block', 'block:plot', 'rows', 'groups']  # fmt: skip
+    assert list(problem.table.columns) == [*problem.design[:-1], 'y', 'block', 'block:plot', 'rows', 'groups', 'reveal', 'test', *RANKS]  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -649,6 +651,158 @@ def test_regime_groups_deals_the_first_factor_left_after_the_conversion() -> Non
     assert problem.table['groups'].nunique() == 5
 
 
+def test_the_reveals_draws_leave_the_folds_of_rows_and_groups_as_they_were() -> None:
+    """The reveal draws after `rows` and `groups` from the same generator (#279), so the
+    reference runs keep their inputs. The folds are those that mixedbench 1.0.18 dealt."""
+    table = grouped_table([3, 5, 2, 4, 6, 1, 3], crossed=5)
+    problem = Problem.build(grouped_row(crossed=True), table)
+    assert problem.table['rows'].tolist() == [
+        -1, 4, -1, 2, 0, 2, -1, 4, 3, -1, 1, -1, 2, 1, 1, 0, -1, 0, 3, -1, -1, 4, 3, -1,
+    ]  # fmt: skip
+    assert problem.table['groups'].tolist() == [
+        2, 2, 2, 4, 4, 4, 4, 4, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1,
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    'groups, batches',
+    [
+        pytest.param(5, [1] * 5, id='five groups, one a batch'),
+        pytest.param(9, [1] * 9, id='below ten groups, one a batch'),
+        pytest.param(10, [2] * 5, id='ten groups, two a batch'),
+        pytest.param(27, [5] * 5 + [2], id='27 groups, the last batch what is left'),
+        pytest.param(130, [5] * 20, id='above 100 groups, only the first 100 held'),
+    ],
+)  # fmt: skip
+def test_regime_reveal_batches_up_to_a_hundred_groups_whole_a_fifth_at_most_each(
+    groups: int, batches: list[int]
+) -> None:
+    """Regime `reveal` holds out the first min(100, m) groups of a seeded order, min(5, ⌊m/5⌋)
+    at a time, so a batch is never more than a fifth of the groups. A batch holds its groups
+    whole, the last one what is left, and a group outside the batches is -1."""
+    sizes = [1 + group % 3 for group in range(groups)]
+    problem = Problem.build(grouped_row(), grouped_table(sizes))
+    batch_per_group = problem.table.groupby('g')['reveal'].agg(['nunique', 'first'])
+    assert (batch_per_group['nunique'] == 1).all()
+    batched = batch_per_group['first'][batch_per_group['first'] >= 0]
+    assert batched.value_counts().sort_index().tolist() == batches
+    assert problem.table['reveal'].dtype == np.int8
+
+
+def test_every_group_holds_a_fifth_of_its_rows_rounded_and_at_least_one_as_test_rows() -> None:
+    """A test row is predicted at every level of the reveal, and the `groups` regime predicts
+    the same rows of every group it holds out. So every group, inside the batches or not,
+    marks max(1, round(0.2 n_j)) of its rows, which keeps a group of one row no own row."""
+    sizes = [1, 2, 3, 7, 8, 12, 13, 20]
+    tests = [1, 1, 1, 1, 2, 2, 3, 4]
+    problem = Problem.build(grouped_row(), grouped_table(sizes + [2] * 100))
+    per_group = problem.table.groupby('g', sort=False)['test'].sum()
+    assert per_group.tolist() == tests + [1] * 100
+    assert problem.table['test'].dtype == bool
+
+
+@given(sizes=SIZES, source=SOURCES)
+def test_each_replication_ranks_the_own_rows_of_every_held_group(
+    sizes: list[int], source: str
+) -> None:
+    """A level shows a held group's own rows of rank below it, so each of the five replications
+    ranks every own row of a held group, 0 to its own rows less one. A test row and a group
+    outside the batches have no rank, -1, in every replication."""
+    problem = Problem.build(grouped_row(source), grouped_table(sizes))
+    table = problem.table
+    own = (table['reveal'] >= 0) & ~table['test']
+    for rank in RANKS:
+        assert table[rank].dtype == np.int32
+        assert table.loc[~own, rank].eq(-1).all()
+        for _, ranks in table.loc[own, rank].groupby(table.loc[own, 'g']):
+            assert sorted(ranks) == list(range(len(ranks)))
+
+
+def test_the_five_replications_rank_the_own_rows_in_five_orders() -> None:
+    """Fresh orders average over the choice of revealed rows, so no two replications agree on
+    groups of 20 rows."""
+    problem = Problem.build(grouped_row(), grouped_table([20] * 5))
+    ranks = problem.table[RANKS]
+    for a, b in combinations(RANKS, 2):
+        assert not ranks[a].equals(ranks[b])
+
+
+LEVELS = (1, 2, 4, 8, 16, 32, 64, 128, 256, 512)
+# ten groups make batches of two; a group of 700 rows keeps 560 own rows, more than the top level
+REVEALED = grouped_table([1, 2, 3, 5, 9, 17, 40, 100, 300, 700])
+
+
+def test_a_reveal_fit_sees_the_pool_and_up_to_level_own_rows_of_each_held_group() -> None:
+    """A fit at level L of a batch sees every row outside the batch, its pool, and the first L
+    own rows of each held group in the replication's order, all of them for a group with fewer.
+    So each level's rows lie inside the next level's, level 0 is the pool alone, and no level
+    shows a test row."""
+    problem = Problem.build(grouped_row(), REVEALED)
+    table = problem.table
+    for batch in range(table['reveal'].max() + 1):
+        pool = set(table.index[table['reveal'] != batch])
+        held = table[(table['reveal'] == batch) & ~table['test']]
+        own = held.groupby('g').size()
+        for replication in range(5):
+            seen = set(problem.standardized('reveal', batch, 0, replication).index)
+            assert seen == pool
+            for level in LEVELS:
+                shown = set(problem.standardized('reveal', batch, level, replication).index)
+                assert seen <= shown
+                revealed = table.loc[sorted(shown - pool)]
+                assert not revealed['test'].any()
+                counts = revealed.groupby('g').size().reindex(own.index, fill_value=0)
+                assert counts.tolist() == own.clip(upper=level).tolist()
+                seen = shown
+
+
+@pytest.mark.parametrize(
+    'regime, level, replication, message',
+    [
+        pytest.param('reveal', 3, 0, 'level 3 is not one of', id='a level off the powers of two'),
+        pytest.param('reveal', 1024, 0, 'level 1024 is not one of', id='a level above 512'),
+        pytest.param('reveal', 1, 5, 'replication 5 is not one of', id='a sixth replication'),
+        pytest.param('groups', 1, 0, 'only in the reveal', id='a level under another regime'),
+        pytest.param('full', 0, 1, 'only in the reveal', id='a replication under full'),
+    ],
+)  # fmt: skip
+def test_a_level_or_replication_the_reveal_lacks_raises(
+    regime: str, level: int, replication: int, message: str
+) -> None:
+    """A level or replication outside the contract's would select rows no other method sees."""
+    problem = Problem.build(grouped_row(), REVEALED)
+    with pytest.raises(ValueError, match=message):
+        problem.standardized(regime, 0, level, replication)
+
+
+@pytest.mark.parametrize(
+    'row, table, first, tests',
+    [
+        pytest.param(
+            fixture_row(), fixture_table(), 'block', [1] * 5,
+            id='nested, plots inside blocks',
+        ),
+        pytest.param(
+            grouped_row(crossed=True), grouped_table([4, 6, 3, 5, 7, 2, 8], crossed=5), 'g',
+            [1, 1, 1, 1, 1, 1, 2], id='crossed, h cutting across g',
+        ),
+    ],
+)  # fmt: skip
+def test_the_reveal_holds_out_the_groups_of_the_first_factor(
+    row: Row, table: pd.DataFrame, first: str, tests: list[int]
+) -> None:
+    """The reveal holds out the groups that regime `groups` deals, whose fits give the same
+    groups' predictions before any row is revealed. So its batches, test rows and ranks follow
+    the first factor's groups, whatever the second factor's."""
+    problem = Problem.build(row, table)
+    by_group = problem.table.groupby(first)
+    assert (by_group['reveal'].nunique() == 1).all()
+    assert by_group['test'].sum().tolist() == tests
+    own = problem.table[~problem.table['test']]
+    for _, ranks in own.groupby(first)['rank_0']:
+        assert sorted(ranks) == list(range(len(ranks)))
+
+
 # ==============================================================================================
 # scales
 # ==============================================================================================
@@ -671,14 +825,16 @@ def fold_moments(problem: Problem, regime: str, folds: int) -> tuple[dict[str, S
 def test_each_fold_scales_the_continuous_columns_by_the_rows_its_fit_sees() -> None:
     """No held-out row leaks into a scaler (ADR 0001): `full` is one fold with the table's
     moments, and each fold of a split regime holds its seen rows' (sample SD, as R's `scale`),
-    for the continuous covariate `x` and the continuous response `y` only. The fixture's five
-    holdable rows fill five folds, and its five blocks fill five. The table stays in raw units."""
+    for the continuous covariate `x` and the continuous response `y` only. A batch of the reveal
+    holds its pool's, the rows every level sees. The fixture's five holdable rows fill five
+    folds, and its five blocks fill five folds and five batches. The table stays in raw units."""
     problem = Problem.build(fixture_row(), fixture_table())
     every_row = pd.Series([True] * 12)
     assert problem.scales == {
         'full': ({'x': moments_of(X, every_row), 'y': moments_of(Y, every_row)},),
         'rows': fold_moments(problem, 'rows', 5),
         'groups': fold_moments(problem, 'groups', 5),
+        'reveal': fold_moments(problem, 'reveal', 5),
     }
     assert problem.table['x'].tolist() == X
     assert problem.table['y'].tolist() == Y
@@ -724,6 +880,44 @@ def test_each_continuous_column_of_a_standardized_table_has_mean_0_and_sd_1(
             for column in ('x', 'y'):
                 assert table[column].mean() == pytest.approx(0, abs=1e-12)
                 assert table[column].std() == pytest.approx(1)
+
+
+def test_a_row_of_a_reveal_batch_keeps_its_standardized_values_at_every_level() -> None:
+    """The levels compare a batch's predictions with each other, so every fit of a batch takes
+    its pool's scales. A row a level shows is then the same at every level and replication,
+    where scales per fit would move it with no row revealed."""
+    problem = Problem.build(grouped_row(), REVEALED)
+    for batch in range(problem.table['reveal'].max() + 1):
+        for replication in range(5):
+            top = problem.standardized('reveal', batch, 512, replication)
+            for level in (0, *LEVELS):
+                table = problem.standardized('reveal', batch, level, replication)
+                pd.testing.assert_frame_equal(table, top.loc[table.index])
+
+
+@pytest.mark.parametrize('regime', ['rows', 'groups', 'reveal'])
+def test_held_gives_a_folds_rows_under_the_scales_of_its_fits(regime: str) -> None:
+    """A fit predicts the rows its fold holds out on the scale it was fitted on. So `held` gives
+    those rows standardized by the fold's scales, under the table's index, by which a caller
+    picks the test rows."""
+    problem = Problem.build(fixture_row(), fixture_table())
+    for fold in range(5):
+        held = problem.held(regime, fold)
+        holds = problem.table[regime] == fold
+        scale = moments_of(X, ~holds)
+        z = (np.array(X)[holds.to_numpy()] - scale.mean) / scale.sd
+        assert held.index.tolist() == problem.table.index[holds].tolist()
+        assert list(held.columns) == list(problem.standardized().columns)
+        assert held['x'].to_numpy() == pytest.approx(z)
+        assert held['x:sex'].to_numpy() == pytest.approx(z * held['sex'].to_numpy())
+
+
+def test_held_gives_no_rows_under_full() -> None:
+    """The full table is one fold that holds nothing out."""
+    problem = Problem.build(fixture_row(), fixture_table())
+    held = problem.held('full', 0)
+    assert held.empty
+    assert list(held.columns) == list(problem.standardized().columns)
 
 
 def test_an_interaction_is_the_product_of_its_standardized_parts() -> None:
