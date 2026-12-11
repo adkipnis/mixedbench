@@ -7,6 +7,8 @@ from mixedbench.contract.materialized import (
 )
 from mixedbench.contract.problem import (
     FAMILY,
+    REPLICATIONS,
+    REVEAL_LEVELS,
     Dimensions,
     Grouping,
     Prior,
@@ -24,6 +26,8 @@ from mixedbench.contract.problem import (
 
 __all__ = [
     'FAMILY',
+    'REPLICATIONS',
+    'REVEAL_LEVELS',
     'Dimensions',
     'Grouping',
     'Prior',
