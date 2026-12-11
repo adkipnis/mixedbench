@@ -17,7 +17,7 @@ the model formula, model family, prior, train/test splits, scales, and parameter
    becomes a categorical covariate, since so few groups barely inform a standard deviation.
    A row left without a factor, or with random slopes on such a factor, raises `Refused`.
 5. Scaled per fold: the table stays in raw units.
-   Each fold records the scales of the rows its fit sees.
+   Each fold records the scales of the rows every fit of the fold sees.
    The table holds no interaction, since a fitter builds it from its standardized parts.
 6. Parameter names are based on brms and are in brms's block order.
 
@@ -31,7 +31,7 @@ a typed registry row and its loaded table
 -> the columns the earlier ones span dropped   drop_aliased
 -> the design and the parts the table holds    _assemble_design, _select_parts
 -> the factors and response                    _code_factor, _code_response
--> the regimes `rows` and `groups`, in folds   _deal_regimes
+-> the regimes' folds, test rows and ranks     _deal_regimes
 -> each fold's scales                          _measure_folds
 -> the family, prior and parameter names       _assign_prior, _name_parameters
 -> the problem                                 build
@@ -56,7 +56,13 @@ from mixedbench.registry.row import Row, parts
 # =====================================================================================
 # what `build` returns or raises, and the records a problem holds
 CONTRACT = int(version('mixedbench').partition('.')[0])  # the package's major version
-Regime = Literal['full', 'rows', 'groups']
+Regime = Literal['full', 'rows', 'groups', 'reveal']
+DEALT = ('rows', 'groups', 'reveal')  # the regimes dealt into folds, a table column each
+REVEAL_LEVELS = (1, 2, 4, 8, 16, 32, 64, 128, 256, 512)  # a held group's own rows a fit sees
+REPLICATIONS = 5  # seeded orders of a held group's own rows
+RANKS = tuple(f'rank_{replication}' for replication in range(REPLICATIONS))
+# the table's columns that deal the regimes
+REGIME_COLUMNS = (*DEALT, 'test', *RANKS)
 Grouping = Literal['single', 'nested', 'crossed', 'mixed']  # how a problem's factors relate
 # the family rule: the response type sets brms's family and link
 FAMILY = {
@@ -72,14 +78,16 @@ FAMILY = {
 class Problem:
     id: str  # <source>/<object>/<model_index>
     table: pd.DataFrame  # the covariates' coded columns in raw units, one row per kept row
-    # the column roles in `table`; the factors hold 0-based codes, and the columns `rows` and
-    # `groups` hold the fold each row is held out in, -1 for none
+    # the column roles in `table`: the factors hold 0-based codes.
+    # `rows`, `groups` and `reveal` hold the fold each row is held out in, -1 for none.
+    # `test` marks the test rows.
+    # `rank_<r>` holds an own row's rank in replication r, -1 for none.
     design: tuple[str, ...]  # `Intercept` first, the interactions last
     response: str
     factors: tuple[str, ...]
     levels: dict[str, tuple]  # each recoded column's levels, in code order
-    # per regime and fold, the mean and SD of each continuous column over the rows its fit
-    # sees, with `full` as one fold that holds nothing out
+    # per regime and fold, the mean and SD of each continuous column over the rows every fit of
+    # the fold sees, with `full` as one fold that holds nothing out
     scales: dict[Regime, tuple[dict[str, Scale], ...]]
     dropped_share: float  # the share of loaded rows dropped for a missing model value
     # the coded columns the columns before them span; `table` keeps those a kept interaction needs
@@ -103,20 +111,54 @@ class Problem:
         complete rows, without coding them. Raises `Refused` as `build` does."""
         return _Builder(row, table).count_columns()
 
-    def standardized(self, regime: Regime = 'full', fold: int = 0) -> pd.DataFrame:
+    def standardized(
+        self, regime: Regime = 'full', fold: int = 0, level: int = 0, replication: int = 0
+    ) -> pd.DataFrame:
         """Returns the standardized model columns of the rows a fit on the regime's `fold` sees,
-        with a dropped part a kept interaction needs.
+        with a dropped part a kept interaction needs, and the table's index.
+        Under `reveal`, a fit at `level` in `replication` sees the batch's pool and the own rows
+        of its groups ranked below `level`, so level 0 sees the pool alone.
         Continuous columns are z-scored with the fold's scales.
         An interaction is the product of its standardized parts,
         see Aiken & West (1991) and Gelman (2008)."""
+        self._check_selection(regime, fold, level, replication)
+        seen = _mark_seen_rows(self.table, regime, fold, level, replication)
+        return self._standardize(seen, self.scales[regime][fold])
+
+    def held(self, regime: Regime, fold: int) -> pd.DataFrame:
+        """Returns the standardized model columns of the rows the regime's `fold` holds out,
+        under the fold's scales and with the table's index. `full` holds none."""
+        self._check_selection(regime, fold)
+        held = _mark_held_rows(self.table, regime, fold)
+        return self._standardize(held, self.scales[regime][fold])
+
+    def _check_selection(
+        self, regime: Regime, fold: int, level: int = 0, replication: int = 0
+    ) -> None:
+        """Refuses a fold the regime lacks, and a level or replication the reveal does not deal
+        or either under another regime."""
+        folds = len(self.scales[regime])
+        if fold not in range(folds):
+            raise ValueError(f'fold {fold} is not one of 0 to {folds - 1} under {regime}')
+        if regime == 'reveal':
+            if level not in (0, *REVEAL_LEVELS):
+                levels = ', '.join(map(str, REVEAL_LEVELS))
+                raise ValueError(f'level {level} is not one of 0, {levels}')
+            if replication not in range(REPLICATIONS):
+                raise ValueError(f'replication {replication} is not one of 0 to {REPLICATIONS - 1}')
+        elif level or replication:
+            reason = f'a level or replication selects rows only in the reveal, not in {regime}'
+            raise ValueError(reason)
+
+    def _standardize(self, marked: pd.Series, scales: dict[str, Scale]) -> pd.DataFrame:
+        """Returns the model columns of the marked rows, standardized by `scales`."""
         coded = self.list_coded()
         others = [self.response]
         if self.trials:
             others.append(self.trials)
         others += self.factors
-        rows = _select_seen_rows(self.table, regime, fold)
-        table = rows[[*coded, *others]].copy()
-        for column, scale in self.scales[regime][fold].items():
+        table = self.table.loc[marked, [*coded, *others]]
+        for column, scale in scales.items():
             table[column] = (table[column] - scale.mean) / scale.sd
         products = {}
         for column, operands in self.find_interactions().items():
@@ -126,7 +168,7 @@ class Problem:
     def list_coded(self) -> list[str]:
         """Returns the table's coded columns, `Intercept` first: the design's but its interactions,
         and a dropped part a kept interaction needs."""
-        others = {self.response, self.trials, *self.factors, 'rows', 'groups'}
+        others = {self.response, self.trials, *self.factors, *REGIME_COLUMNS}
         return [column for column in self.table.columns if column not in others]
 
     def find_interactions(self) -> dict[str, tuple[str, ...]]:
@@ -220,11 +262,23 @@ class Refused(Exception):
         self.reason = reason
 
 
-def _select_seen_rows(table: pd.DataFrame, regime: Regime, fold: int) -> pd.DataFrame:
-    """Returns the rows a fit on `fold` sees: all in `full`, those outside the fold in a split."""
+def _mark_seen_rows(
+    table: pd.DataFrame, regime: Regime, fold: int, level: int = 0, replication: int = 0
+) -> pd.Series:
+    """Returns whether a fit on the regime's `fold` sees each row, at `level` in `replication`
+    under `reveal`."""
+    seen = ~_mark_held_rows(table, regime, fold)
+    if regime == 'reveal':
+        ranks = table[RANKS[replication]]  # -1 off the held groups' own rows
+        seen |= (ranks >= 0) & (ranks < level)
+    return seen
+
+
+def _mark_held_rows(table: pd.DataFrame, regime: Regime, fold: int) -> pd.Series:
+    """Returns whether the regime's `fold` holds each row out. `full` holds none."""
     if regime == 'full':
-        return table
-    return table[table[regime] != fold]
+        return pd.Series(False, index=table.index)
+    return table[regime] == fold
 
 
 def _find_interactions(design: Iterable[str], coded: list[str]) -> dict[str, tuple[str, ...]]:
@@ -269,6 +323,9 @@ class _Builder:
     }
     FOLDS = 5  # per split regime; at most FEWEST_LEVELS, so no `groups` fold is empty
     FEWEST_LEVELS = 5  # of a grouping factor; one with fewer becomes a categorical covariate
+    REVEALED = 100  # the most groups the reveal holds out
+    BATCH = 5  # the most groups a reveal batch holds out together
+    TEST_SHARE = 0.2  # of a group's rows that no level of the reveal shows
 
     def __init__(self, row: Row, table: pd.DataFrame) -> None:
         self.row = row
@@ -452,13 +509,15 @@ class _Builder:
         return {column: _order_levels(self.table[column]) for column in recoded}
 
     def _deal_regimes(self, factors: dict[str, pd.Series]) -> dict[str, pd.Series]:
-        """Deals the regimes `rows` and `groups` into folds, seeded by the problem id."""
+        """Deals the regimes into folds, seeded by the problem id."""
         digest = hashlib.sha256(self.id.encode()).digest()
         seed = int.from_bytes(digest[:8], 'big')
         rng = np.random.default_rng(seed)
+        first = factors[self.row.grouping_factors[0]]
         rows = self._deal_rows(rng, factors)  # drawn before the groups
-        groups = self._deal_groups(rng, factors[self.row.grouping_factors[0]])
-        return {'rows': rows, 'groups': groups}
+        groups = self._deal_groups(rng, first)
+        reveal = self._deal_reveal(rng, first.to_numpy())  # drawn last, so `rows` and `groups` stay
+        return {'rows': rows, 'groups': groups, **reveal}
 
     def _deal_rows(self, rng: np.random.Generator, factors: dict[str, pd.Series]) -> pd.Series:
         """Returns each row's fold, the rows dealt into FOLDS folds in seeded order.
@@ -483,6 +542,49 @@ class _Builder:
         group_folds[order] = np.arange(groups) % self.FOLDS
         return pd.Series(group_folds[codes.to_numpy()], index=self.table.index)  # (n,)
 
+    def _deal_reveal(self, rng: np.random.Generator, codes: np.ndarray) -> dict[str, pd.Series]:
+        """Returns each row's batch, whether it is a test row and its rank in each replication."""
+        index = self.table.index
+        batches = self._deal_batches(rng, codes)
+        test = self._mark_test_rows(rng, codes)
+        own = (batches >= 0) & ~test  # (n,) the held groups' own rows
+        columns = {'reveal': pd.Series(batches, index=index), 'test': pd.Series(test, index=index)}
+        for rank in RANKS:
+            order = self._draw_order(rng, len(codes))  # (n,) row positions
+            listed = order[own[order]]  # the own rows' positions, in seeded order
+            ranks = self._rank_in_groups(listed, codes)  # (n,)
+            columns[rank] = pd.Series(ranks, index=index)
+        return columns
+
+    def _deal_batches(self, rng: np.random.Generator, codes: np.ndarray) -> np.ndarray:
+        """Returns each row's batch.
+        The first REVEALED groups of a seeded order are dealt whole into batches of BATCH groups.
+        A group outside them is -1."""
+        groups = codes.max() + 1
+        order = self._draw_order(rng, groups)  # (m,) group codes
+        held = min(self.REVEALED, groups)
+        size = min(self.BATCH, groups // self.FOLDS)  # at most a `groups` fold
+        group_batches = np.full(groups, -1, dtype=np.int8)  # (m,)
+        group_batches[order[:held]] = np.arange(held) // size
+        return group_batches[codes]  # (n,)
+
+    def _mark_test_rows(self, rng: np.random.Generator, codes: np.ndarray) -> np.ndarray:
+        """Returns whether each row is a test row: one of the first TEST_SHARE of its group's rows
+        in a seeded order, rounded and at least one."""
+        order = self._draw_order(rng, len(codes))  # (n,) row positions
+        ranks = self._rank_in_groups(order, codes)  # (n,)
+        sizes = np.bincount(codes)  # (m,)
+        tests = np.maximum(1, np.round(self.TEST_SHARE * sizes))  # (m,)
+        return ranks < tests[codes]  # (n,)
+
+    @staticmethod
+    def _rank_in_groups(order: np.ndarray, codes: np.ndarray) -> np.ndarray:
+        """Returns each row's rank within its group in `order`, -1 for a row `order` leaves out."""
+        ranks = np.full(len(codes), -1, dtype=np.int32)  # (n,)
+        listed = codes[order]  # (r,) the listed rows' groups, in order
+        ranks[order] = pd.Series(listed).groupby(listed).cumcount().to_numpy()
+        return ranks
+
     @staticmethod
     def _draw_order(rng: np.random.Generator, n: int) -> np.ndarray:
         """Returns a seeded permutation.
@@ -494,18 +596,18 @@ class _Builder:
         table: pd.DataFrame,
         kinds: dict[str, str],
     ) -> dict[Regime, tuple[dict[str, Scale], ...]]:
-        """Returns each fold's scales over the rows its fit sees."""
+        """Returns each fold's scales over the rows every fit of the fold sees."""
         continuous = [column for column, kind in kinds.items() if kind == 'continuous']
         columns = [column for column in continuous if column in table]  # not a dropped one
         if self.row.response_type == 'continuous':
             columns.append(self.row.response)
         scales = {'full': (self._measure_fold(table[columns]),)}
-        for regime in ('rows', 'groups'):
+        for regime in DEALT:
             folds = table[regime].max() + 1  # dealt from fold 0
             fold_scales = []
             for fold in range(folds):
-                seen = _select_seen_rows(table, regime, fold)
-                fold_scales.append(self._measure_fold(seen[columns]))
+                seen = _mark_seen_rows(table, regime, fold)
+                fold_scales.append(self._measure_fold(table.loc[seen, columns]))
             scales[regime] = tuple(fold_scales)
         return scales
 

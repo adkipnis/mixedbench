@@ -57,14 +57,31 @@ _Avoid_: dataset, export, the parquet
 
 **Regime**:
 How a track chooses the rows a fit sees, the full table for the posterior track, or held-out
-rows inside seen groups or held-out groups for the predictive track, each dealt into folds.
+rows inside seen groups, held-out groups, or held-out groups shown some of their rows back (the
+reveal) for the predictive track, each dealt into folds.
 _Avoid_: split (the partition)
 
 **Fold**:
-One part of a regime, the rows it holds out for a fit on every other row to predict. A row is
+One part of a regime, the rows it holds out for fits on the other rows to predict. A row is
 held out in at most one fold of a regime, and the full table is one fold that holds nothing
-out. Standardization is computed per fold on the rows its fit sees.
+out. A fold of the reveal is a batch of groups, whose fits see some of the batch's own rows
+back. Standardization is computed per fold on the rows every fit of the fold sees.
 _Avoid_: split, partition
+
+**Level**:
+The number of each held group's own rows that a fit of the reveal sees, 1, 2, 4 and so on up
+to 512, each level's rows inside the next level's.
+_Avoid_: shot, context size
+
+**Replication**:
+One of the reveal's five seeded orders of a held group's own rows, from which every level takes
+its rows.
+_Avoid_: repeat, run
+
+**Test row**:
+A row of a group that the reveal never shows, predicted at every level and replication. A
+group's other rows are its own rows.
+_Avoid_: held-out row (a fold's), query row
 
 **Verified row**:
 A registry row admitted on its reading, checked by hand, read with high confidence or read

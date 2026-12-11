@@ -186,9 +186,13 @@ def test_the_hash_ignores_the_parquet_writers_options(options: dict) -> None:
 
 
 def perturbed_cell(table: pd.DataFrame, column: str, row: int) -> pd.DataFrame:
-    """One cell changed: a number plus one, a fold among them."""
+    """One cell changed: a number plus one, a fold among them, or a flag flipped."""
     changed = table.copy()
-    changed.at[row, column] += 1
+    value = changed.at[row, column]
+    if pd.api.types.is_bool_dtype(changed[column]):
+        changed.at[row, column] = not value
+    else:
+        changed.at[row, column] = value + 1
     return changed
 
 
