@@ -45,7 +45,9 @@ ROW = Row(
     formula='y ~ x * sex + diet + grade + (x | block) + (1 | block:plot)', documented_prior='',
     published_model='yes', domain='test', confidence='high', verified='hand', notes='',
 )  # fmt: skip
-RANKS = [f'rank_{replication}' for replication in range(5)]  # one per replication
+REPLICATIONS = range(5)  # the reveal's seeded orders
+RANKS = [f'rank_{replication}' for replication in REPLICATIONS]  # one per replication
+REVEAL_LEVELS = (1, 2, 4, 8, 16, 32, 64, 128, 256, 512)
 
 
 def fixture_table() -> pd.DataFrame:
@@ -586,8 +588,21 @@ def grouped_row(source: str = 'fixture', crossed: bool = False) -> Row:
     )  # fmt: skip
 
 
+def deals_whole(table: pd.DataFrame, factor: str, regime: str) -> bool:
+    """Whether the regime deals every group of `factor` into one fold."""
+    return bool((table.groupby(factor)[regime].nunique() == 1).all())
+
+
+def ranks_whole(ranks: pd.Series, groups: pd.Series) -> bool:
+    """Whether the ranks of every group run from 0 to its size less one."""
+    for _, group in ranks.groupby(groups):
+        if sorted(group) != list(range(len(group))):
+            return False
+    return True
+
+
 def regimes(problem: Problem) -> pd.DataFrame:
-    return problem.table[['rows', 'groups']]
+    return problem.table[['rows', 'groups', 'reveal', 'test', *RANKS]]
 
 
 def test_the_splits_are_a_pure_function_of_the_problem_id() -> None:
@@ -598,8 +613,8 @@ def test_the_splits_are_a_pure_function_of_the_problem_id() -> None:
     again = Problem.build(grouped_row(), table)
     other = Problem.build(grouped_row(source='other'), table)
     assert regimes(problem).equals(regimes(again))
-    assert not regimes(problem)['rows'].equals(regimes(other)['rows'])
-    assert not regimes(problem)['groups'].equals(regimes(other)['groups'])
+    for column in regimes(problem):
+        assert not regimes(problem)[column].equals(regimes(other)[column])
 
 
 def test_every_regime_but_full_is_dealt_into_folds() -> None:
@@ -642,8 +657,7 @@ def test_regime_groups_deals_the_first_factors_groups_whole_into_five_folds(
     A factor has at least five groups, so a fold leaves at least four seen."""
     table = grouped_table(sizes)
     problem = Problem.build(grouped_row(source), table)
-    folds_per_group = problem.table.groupby('g')['groups'].nunique()
-    assert (folds_per_group == 1).all()
+    assert deals_whole(problem.table, 'g', 'groups')
     groups_per_fold = problem.table.groupby('g')['groups'].first().value_counts()
     assert sorted(groups_per_fold.index) == list(range(5))
     assert groups_per_fold.max() - groups_per_fold.min() <= 1
@@ -655,7 +669,7 @@ def test_regime_groups_deals_the_first_factor_left_after_the_conversion() -> Non
     row = fixture_row(grouping_factors=('herd', 'block', 'block:plot'))
     problem = Problem.build(row, fixture_table().assign(herd=['u', 'v', 'w'] * 4 + ['u', 'v']))
     assert problem.factors == ('block', 'block:plot')
-    assert (problem.table.groupby('block')['groups'].nunique() == 1).all()
+    assert deals_whole(problem.table, 'block', 'groups')
     assert problem.table['groups'].nunique() == 5
 
 
@@ -690,9 +704,9 @@ def test_regime_reveal_batches_up_to_a_hundred_groups_whole_a_fifth_at_most_each
     whole, the last one what is left, and a group outside the batches is -1."""
     sizes = [1 + group % 3 for group in range(groups)]
     problem = Problem.build(grouped_row(), grouped_table(sizes))
-    batch_per_group = problem.table.groupby('g')['reveal'].agg(['nunique', 'first'])
-    assert (batch_per_group['nunique'] == 1).all()
-    batched = batch_per_group['first'][batch_per_group['first'] >= 0]
+    assert deals_whole(problem.table, 'g', 'reveal')
+    batch_per_group = problem.table.groupby('g')['reveal'].first()
+    batched = batch_per_group[batch_per_group >= 0]
     assert batched.value_counts().sort_index().tolist() == batches
     assert problem.table['reveal'].dtype == np.int8
 
@@ -722,8 +736,7 @@ def test_each_replication_ranks_the_own_rows_of_every_held_group(
     for rank in RANKS:
         assert table[rank].dtype == np.int32
         assert table.loc[~own, rank].eq(-1).all()
-        for _, ranks in table.loc[own, rank].groupby(table.loc[own, 'g']):
-            assert sorted(ranks) == list(range(len(ranks)))
+        assert ranks_whole(table.loc[own, rank], table.loc[own, 'g'])
 
 
 def test_the_five_replications_rank_the_own_rows_in_five_orders() -> None:
@@ -735,7 +748,6 @@ def test_the_five_replications_rank_the_own_rows_in_five_orders() -> None:
         assert not ranks[a].equals(ranks[b])
 
 
-LEVELS = (1, 2, 4, 8, 16, 32, 64, 128, 256, 512)
 # ten groups make batches of two; a group of 700 rows keeps 560 own rows, more than the top level
 REVEALED = grouped_table([1, 2, 3, 5, 9, 17, 40, 100, 300, 700])
 
@@ -751,10 +763,10 @@ def test_a_reveal_fit_sees_the_pool_and_up_to_level_own_rows_of_each_held_group(
         pool = set(table.index[table['reveal'] != batch])
         held = table[(table['reveal'] == batch) & ~table['test']]
         own = held.groupby('g').size()
-        for replication in range(5):
+        for replication in REPLICATIONS:
             seen = set(problem.standardized('reveal', batch, 0, replication).index)
             assert seen == pool
-            for level in LEVELS:
+            for level in REVEAL_LEVELS:
                 shown = set(problem.standardized('reveal', batch, level, replication).index)
                 assert seen <= shown
                 revealed = table.loc[sorted(shown - pool)]
@@ -807,12 +819,10 @@ def test_the_reveal_holds_out_the_groups_of_the_first_factor(
     groups' predictions before any row is revealed. So its batches, test rows and ranks follow
     the first factor's groups, whatever the second factor's."""
     problem = Problem.build(row, table)
-    by_group = problem.table.groupby(first)
-    assert (by_group['reveal'].nunique() == 1).all()
-    assert by_group['test'].sum().tolist() == tests
+    assert deals_whole(problem.table, first, 'reveal')
+    assert problem.table.groupby(first)['test'].sum().tolist() == tests
     own = problem.table[~problem.table['test']]
-    for _, ranks in own.groupby(first)['rank_0']:
-        assert sorted(ranks) == list(range(len(ranks)))
+    assert ranks_whole(own['rank_0'], own[first])
 
 
 # ==============================================================================================
@@ -900,9 +910,9 @@ def test_a_row_of_a_reveal_batch_keeps_its_standardized_values_at_every_level() 
     where scales per fit would move it with no row revealed."""
     problem = Problem.build(grouped_row(), REVEALED)
     for batch in range(problem.table['reveal'].max() + 1):
-        for replication in range(5):
+        for replication in REPLICATIONS:
             top = problem.standardized('reveal', batch, 512, replication)
-            for level in (0, *LEVELS):
+            for level in (0, *REVEAL_LEVELS):
                 table = problem.standardized('reveal', batch, level, replication)
                 pd.testing.assert_frame_equal(table, top.loc[table.index])
 
