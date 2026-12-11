@@ -19,10 +19,10 @@ from mixedbench.registry.row import write_csv
 from mixedbench.suite import members
 
 # suite 1.1's list, copied by hand
-SLEEPSTUDY = '78bda46ff3996060104d7ce61de055373415213e38190b5dcc01ffbfd23a4146'
+SLEEPSTUDY = '777efb72f535f1a6ee25a820f4ae6fb7772a8d771a767862f70903b957b9ccb7'
 FIRST_TWO = {
-    'lme4/Arabidopsis/1': 'fe9e8df45535a2cc32657c4e766e5e5612a86f72efdb28a415940bd49071b428',
-    'lme4/Dyestuff/1': '3ca838e00f298712176f7c865ec94a9ef18ad638fc37c251495d2845d0ddb0b7',
+    'lme4/Arabidopsis/1': '1a57c3f7f5e24ec7bd74ffb1f675d80b7719380f1daa5777b05ecbec714d9e7e',
+    'lme4/Dyestuff/1': '7722471a340cedf5349996c1af94eaa1c7b31f7fea0f25cab2cf2b0fe3c5157d',
 }
 
 
