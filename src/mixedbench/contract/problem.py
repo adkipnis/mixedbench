@@ -78,9 +78,10 @@ FAMILY = {
 class Problem:
     id: str  # <source>/<object>/<model_index>
     table: pd.DataFrame  # the covariates' coded columns in raw units, one row per kept row
-    # the column roles in `table`; the factors hold 0-based codes, the columns `rows`, `groups`
-    # and `reveal` the fold each row is held out in, -1 for none, `test` marks the test rows
-    # and `rank_<r>` holds an own row's rank in replication r, -1 for none
+    # the column roles in `table`: the factors hold 0-based codes.
+    # `rows`, `groups` and `reveal` hold the fold each row is held out in, -1 for none.
+    # `test` marks the test rows.
+    # `rank_<r>` holds an own row's rank in replication r, -1 for none.
     design: tuple[str, ...]  # `Intercept` first, the interactions last
     response: str
     factors: tuple[str, ...]
@@ -149,14 +150,14 @@ class Problem:
             reason = f'a level or replication selects rows only in the reveal, not in {regime}'
             raise ValueError(reason)
 
-    def _standardize(self, rows: pd.Series, scales: dict[str, Scale]) -> pd.DataFrame:
-        """Standardizes the model columns of the rows `rows` marks."""
+    def _standardize(self, marked: pd.Series, scales: dict[str, Scale]) -> pd.DataFrame:
+        """Returns the model columns of the marked rows, standardized by `scales`."""
         coded = self.list_coded()
         others = [self.response]
         if self.trials:
             others.append(self.trials)
         others += self.factors
-        table = self.table.loc[rows, [*coded, *others]]
+        table = self.table.loc[marked, [*coded, *others]]
         for column, scale in scales.items():
             table[column] = (table[column] - scale.mean) / scale.sd
         products = {}
