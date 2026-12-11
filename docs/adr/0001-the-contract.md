@@ -1,5 +1,5 @@
 ---
-status: accepted, amended 2026-10-09, 2026-10-10, 2026-10-20, 2026-10-21, 2026-10-25, 2026-10-28, 2026-11-02 and 2026-11-03
+status: accepted, amended 2026-10-09, 2026-10-10, 2026-10-20, 2026-10-21, 2026-10-25, 2026-10-28, 2026-11-02, 2026-11-03 and 2026-12-11
 date: 2026-10-08
 ---
 
@@ -321,3 +321,46 @@ any rule is a new suite version, never a recomputation.
 
 - Decision: the 220 hashes of the candidates with a kept interaction move, as a patch, since no
   suite is frozen before release 1.1. Every other hash stands.
+
+## Amendment 2026-12-11: reveal folds (#279)
+
+**Splits.**
+
+- Decision: a third split regime, `reveal`, holds out groups of the first factor that stays a
+  grouping factor and shows each held group some of its rows back. A seeded order of the groups
+  puts the first min(100, m) of them into batches of min(5, ⌊m/5⌋), and each batch is held out
+  together. A group's test rows are the first max(1, round(0.2 n_j)) of another seeded order of
+  its rows. Its other rows are its own rows, which five more seeded orders rank, one per
+  replication.
+- Decision: a fit at level L of a batch in a replication sees every row outside the batch and
+  the batch's own rows ranked below L, for L of 1, 2, 4 and so on up to 512. Every level and
+  replication predicts the same test rows. Thus, the levels nest, and a group with fewer own rows
+  than L shows all of them.
+- Why: the `groups` regime predicts a new group from the other groups alone. How a method's
+  prediction moves as the group's first rows arrive compares across methods only on the same held
+  groups, revealed rows and test rows. A batch is at most a fifth of the groups, so the rows it
+  shows stay few against the rows outside it, and a batch of five needs one fit where one group
+  at a time needs five.
+- Rejected: the five folds of the `groups` regime, since a fit would show back up to a fifth of
+  the groups at once. Test rows of a fixed count, since small groups would keep no own rows.
+  Stratifying or redrawing an order until a binary response shows both classes, since a new
+  group's first rows often hold one class, and the splits rejected redrawing as a bias toward
+  balanced problems.
+- Decision: the table's column `reveal` holds the batch of each row's group, and -1 for a group
+  outside the batches. The column `test` marks the test rows. The columns `rank_0` to `rank_4`
+  hold an own row's rank in each replication, and -1 for a test row or a group outside the
+  batches. They are drawn after `rows` and `groups` from the same generator, so neither moves.
+
+**Scales.**
+
+- Decision: a batch's scales are those of its pool, the rows outside the batch, which every fit
+  of the batch sees, at every level and replication.
+- Why: the levels compare a batch's predictions with each other. Scales per fit would move every
+  pool row's standardized value with the level, a shift no revealed row caused.
+
+**Hashes.**
+
+- Decision: every contract hash moves, as a patch, since no suite is frozen before release 1.1.
+  The `full` regime's standardized table, design, family, prior and parameter names and the
+  `rows` and `groups` columns stay as they were, so the reference runs keep their draws under
+  the new hashes.
