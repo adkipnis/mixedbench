@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
+from typing import get_args
 
 import numpy as np
 import pandas as pd
@@ -21,6 +22,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from mixedbench import frequentist
 from mixedbench.contract import Dimensions, Prior, Problem, Refused, Scale, code_covariate
+from mixedbench.contract.problem import DEALT, Regime
 from mixedbench.registry.row import Row, SlopeTerm
 
 NAN = float('nan')
@@ -600,6 +602,12 @@ def test_the_splits_are_a_pure_function_of_the_problem_id() -> None:
     assert not regimes(problem)['groups'].equals(regimes(other)['groups'])
 
 
+def test_every_regime_but_full_is_dealt_into_folds() -> None:
+    """`DEALT` names the regimes whose folds are measured and whose columns are no covariate's,
+    so a new regime joins it."""
+    assert get_args(Regime) == ('full', *DEALT)
+
+
 SIZES = st.lists(st.integers(1, 8), min_size=5, max_size=40)
 SOURCES = st.text(alphabet='abcxyz', min_size=1, max_size=8)
 
@@ -757,22 +765,26 @@ def test_a_reveal_fit_sees_the_pool_and_up_to_level_own_rows_of_each_held_group(
 
 
 @pytest.mark.parametrize(
-    'regime, level, replication, message',
+    'regime, fold, level, replication, message',
     [
-        pytest.param('reveal', 3, 0, 'level 3 is not one of', id='a level off the powers of two'),
-        pytest.param('reveal', 1024, 0, 'level 1024 is not one of', id='a level above 512'),
-        pytest.param('reveal', 1, 5, 'replication 5 is not one of', id='a sixth replication'),
-        pytest.param('groups', 1, 0, 'only in the reveal', id='a level under another regime'),
-        pytest.param('full', 0, 1, 'only in the reveal', id='a replication under full'),
+        pytest.param('rows', 5, 0, 0, 'fold 5 is not one of 0 to 4', id='a sixth fold'),
+        pytest.param('reveal', -1, 0, 0, 'fold -1 is not one of', id='a negative batch'),
+        pytest.param('full', 1, 0, 0, 'fold 1 is not one of 0 to 0', id='a second fold of full'),
+        pytest.param('reveal', 0, 3, 0, 'level 3 is not one of', id='a level off the powers of two'),
+        pytest.param('reveal', 0, 1024, 0, 'level 1024 is not one of', id='a level above 512'),
+        pytest.param('reveal', 0, 1, 5, 'replication 5 is not one of', id='a sixth replication'),
+        pytest.param('groups', 0, 1, 0, 'only in the reveal', id='a level under another regime'),
+        pytest.param('full', 0, 0, 1, 'only in the reveal', id='a replication under full'),
     ],
 )  # fmt: skip
-def test_a_level_or_replication_the_reveal_lacks_raises(
-    regime: str, level: int, replication: int, message: str
+def test_a_fold_level_or_replication_the_regime_lacks_raises(
+    regime: str, fold: int, level: int, replication: int, message: str
 ) -> None:
-    """A level or replication outside the contract's would select rows no other method sees."""
+    """A fold, level or replication outside the contract's would select rows no other method
+    sees, and fold -1 would scale them by the last fold's scales."""
     problem = Problem.build(grouped_row(), REVEALED)
     with pytest.raises(ValueError, match=message):
-        problem.standardized(regime, 0, level, replication)
+        problem.standardized(regime, fold, level, replication)
 
 
 @pytest.mark.parametrize(
@@ -918,6 +930,13 @@ def test_held_gives_no_rows_under_full() -> None:
     held = problem.held('full', 0)
     assert held.empty
     assert list(held.columns) == list(problem.standardized().columns)
+
+
+def test_held_refuses_a_fold_the_regime_lacks() -> None:
+    """Fold -1 would give no rows under the last fold's scales."""
+    problem = Problem.build(fixture_row(), fixture_table())
+    with pytest.raises(ValueError, match='fold -1 is not one of 0 to 4'):
+        problem.held('groups', -1)
 
 
 def test_an_interaction_is_the_product_of_its_standardized_parts() -> None:
