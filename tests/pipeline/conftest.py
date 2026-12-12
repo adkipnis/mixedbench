@@ -37,10 +37,10 @@ from pipeline.flat import (
     SCREEN_COLUMNS,
 )
 from pipeline.groups import COLUMN_FACTOR_COLUMNS
-from pipeline.measure import Measurement, Measurer
+from pipeline.measure import MEASURED, Measurement, Measurer
 from pipeline.merge import Merger
 from pipeline.schema import CANDIDATE_COLUMNS, EXCLUDED, FLAT_RESPONSES, FLAT_VERDICTS, REGISTRY
-from pipeline.summarize import AGREEMENTS, Summarizer
+from pipeline.summarize import AGREEMENTS
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # the tests import merge_shard and read_rows from here
@@ -90,20 +90,16 @@ def serve_plots(files: dict[str, str]) -> tuple[dict, Callable[[str], bytes | No
 
 
 # the files `measure.py` writes: the five measured files and the summary
-MEASURED = (
-    'dimensions.csv', 'columns.csv', 'column_factors.csv', 'factor_pairs.csv', 'responses.csv',
-    'SUMMARY.md', 'quantiles.yaml',
-)  # fmt: skip
+WRITTEN = (*[f'{name}.csv' for name in MEASURED], 'SUMMARY.md', 'quantiles.yaml')
 
 
 def run_measure(merger: Merger) -> None:
-    """The steps of `measure.py`'s `__main__`, a run per row and the collect, over the merger's
+    """A run per row, as the cluster's array runs them, and the collect, over the merger's
     registry."""
     measurement = Measurement(merger.registry, merger.loader, merger.registry / 'measure')
     for index in range(len(measurement.rows)):
         measurement.run(index)
     measurement.collect()
-    Summarizer(merger.registry).flush()
 
 
 def read_rows(path: Path) -> list[dict]:

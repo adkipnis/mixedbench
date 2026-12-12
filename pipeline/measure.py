@@ -1,7 +1,9 @@
-"""measure.py runs the measurement pass: the dimension survey's numbers that no agent types,
-measured on each registry row's loaded table and written to the five measured files.
-The Measurer holds what the five share: the loaded rows, those with a response,
-the covariate columns with their types and each grouping factor's group-level columns.
+"""measure.py measures each registry row's loaded table into the five measured files and renders
+the summary from them.
+
+A merge measures nothing, so the measurement runs as a job of its own before a release. A
+cluster array task measures one row, named by its index in registry.csv, so that a crash costs
+one row; the collect writes the measured files and the summary.
 
 pipeline:
 ---------
@@ -14,11 +16,9 @@ registry.csv and each row's loaded table
 -> a row per registry row's response                 responses.measure
 -> the row's records in a file of its own            Measurement.run
 -> the five measured files, in registry order        Measurement.collect
+-> quantiles.yaml and SUMMARY.md                     Summarizer.flush
 
-A merge measures nothing, so the pass and the summary after it run as a job of their own
-before a release. A cluster array task measures one row, named by its index in registry.csv, so
-that a crash costs one row; the collect writes the measured files and the summary. Run from the
-repo root:
+Run from the repo root:
 
     uv run python -m pipeline.measure run 17
     uv run python -m pipeline.measure collect
@@ -35,16 +35,30 @@ from mixedbench.contract import column_kind, digest_id, with_composites
 from mixedbench.datasets import Loader
 from mixedbench.registry.row import Row, read_csv, write_csv
 from pipeline import columns, dimensions, groups, pairs, responses
-from pipeline.schema import IDENTITY
 from pipeline.frame import read_frame
+from pipeline.schema import IDENTITY
+from pipeline.summarize import Summarizer
 
 HERE = Path(__file__).parent
+# each measured file's name -> the function that measures a row's records into it, and its
+# header
+MEASURED = {
+    'dimensions': (dimensions.measure, dimensions.DIMENSION_COLUMNS),
+    'columns': (columns.measure, columns.COLUMN_COLUMNS),
+    'column_factors': (groups.measure, groups.COLUMN_FACTOR_COLUMNS),
+    'factor_pairs': (pairs.measure, pairs.FACTOR_PAIR_COLUMNS),
+    'responses': (responses.measure, responses.RESPONSE_COLUMNS),
+}
 
 
 # =====================================================================================
 # measurer: one registry row's table and what the measured files share
 # =====================================================================================
 class Measurer:
+    """One registry row's table and what the measured files share: the loaded rows, those with a
+    response, the covariate columns with their types and each grouping factor's group-level
+    columns."""
+
     def __init__(self, table: pd.DataFrame, row: Row) -> None:
         self.row = row
         self.grouping_factors = row.grouping_factors
@@ -74,14 +88,6 @@ class Measurer:
 class Measurement:
     """The measurement of a registry's rows, a records file each under `dir`."""
 
-    MEASURED_COLUMNS = {
-        'dimensions': dimensions.DIMENSION_COLUMNS,
-        'columns': columns.COLUMN_COLUMNS,
-        'column_factors': groups.COLUMN_FACTOR_COLUMNS,
-        'factor_pairs': pairs.FACTOR_PAIR_COLUMNS,
-        'responses': responses.RESPONSE_COLUMNS,
-    }
-
     def __init__(self, root: Path, loader: Loader, dir: Path) -> None:
         self.root = root
         self.loader = loader
@@ -100,30 +106,26 @@ class Measurement:
             self.sources[row.source], row.object, row.types, row.stack, row.missing
         )
         measurer = Measurer(table, row)
-        measured = {
-            'cells': self.cells[index],
-            'dimensions': dimensions.measure(measurer),
-            'columns': columns.measure(measurer),
-            'column_factors': groups.measure(measurer),
-            'factor_pairs': pairs.measure(measurer),
-            'responses': [responses.measure(measurer)],
-        }
+        measured = {'cells': self.cells[index]}
+        for name, (measure, _) in MEASURED.items():
+            measured[name] = measure(measurer)
         self.dir.mkdir(parents=True, exist_ok=True)
         records.write_text(json.dumps(measured, indent=2))
 
     def collect(self) -> None:
-        """Writes every row's records into the five measured files in registry order.
-        Raises where a row was never run or changed since its run."""
-        measured = {name: [] for name in self.MEASURED_COLUMNS}
+        """Writes every row's records into the five measured files in registry order, then the
+        summary. Raises where a row was never run or changed since its run."""
+        measured = {name: [] for name in MEASURED}
         for row, cells in zip(self.rows, self.cells):
             records = json.loads(self.find_records(row).read_text())
             changed = [column for column in cells if records['cells'].get(column) != cells[column]]
             if changed:
                 raise ValueError(f'{row.id}: {", ".join(changed)} changed since its run; rerun it')
-            for name in self.MEASURED_COLUMNS:
+            for name in MEASURED:
                 measured[name] += records[name]
-        for name, header in self.MEASURED_COLUMNS.items():
+        for name, (_, header) in MEASURED.items():
             write_csv(pd.DataFrame(measured[name], columns=header), self.root / f'{name}.csv')
+        Summarizer(self.root).flush()
 
     def find_records(self, row: Row) -> Path:
         return self.dir / f'{digest_id(row.id)}.json'
@@ -133,16 +135,12 @@ class Measurement:
 # main
 # =====================================================================================
 if __name__ == '__main__':
-    # imported here: summarize imports the measured modules
-    from pipeline.summarize import Summarizer
-
     # fmt: off
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('command', choices=('run', 'collect'), help='measure one row, or collect every row into the measured files and the summary')
     parser.add_argument('index', type=int, nargs='?', help='the row to measure, by its 0-based index in registry.csv')
-    parser.add_argument('--registry', type=Path, default=HERE.parent / 'registry', help='folder holding sources.yaml and the census tables')
-    parser.add_argument('--survey', type=Path, default=HERE.parent / 'registry', help='folder holding the duplicates and dropped tables')
-    parser.add_argument('--dir', type=Path, default=HERE.parent / 'measure', help='folder of the rows\' records')
+    parser.add_argument('--registry', type=Path, default=HERE.parent / 'registry', help='directory holding sources.yaml and the registry\'s files')
+    parser.add_argument('--dir', type=Path, default=HERE.parent / 'measure', help='directory of the rows\' records')
     args = parser.parse_args()
     # fmt: on
     measurement = Measurement(args.registry, Loader(args.registry / 'cache'), args.dir)
@@ -150,4 +148,3 @@ if __name__ == '__main__':
         measurement.run(args.index)
     else:
         measurement.collect()
-        Summarizer(args.registry).flush()

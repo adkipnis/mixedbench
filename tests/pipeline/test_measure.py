@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 from conftest import (
     FIXTURES,
-    MEASURED,
+    WRITTEN,
     ROOT,
     as_ordered,
     measured_column_factors,
@@ -183,12 +183,12 @@ def test_the_measure_script_writes_the_measured_files_and_the_summary(merger):
     filled, so the run is offline."""
     merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
-    measured = {name: (merger.registry / name).read_bytes() for name in MEASURED}
-    for name in MEASURED:
+    measured = {name: (merger.registry / name).read_bytes() for name in WRITTEN}
+    for name in WRITTEN:
         (merger.registry / name).unlink()
-    folders = ['--registry', merger.registry, '--survey', merger.registry, '--dir', merger.registry / 'measure']  # fmt: skip
+    folders = ['--registry', merger.registry, '--dir', merger.registry / 'measure']
     for command in (['run', '0'], ['run', '1'], ['collect']):
         subprocess.run(
             [sys.executable, '-m', 'pipeline.measure', *command, *folders], cwd=ROOT, check=True
         )
-    assert {name: (merger.registry / name).read_bytes() for name in MEASURED} == measured
+    assert {name: (merger.registry / name).read_bytes() for name in WRITTEN} == measured

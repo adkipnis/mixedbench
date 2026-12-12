@@ -43,11 +43,11 @@ KINDS = {
 # =====================================================================================
 # responses.csv: kind -> missing share and quirk statistics -> rank correlation
 # =====================================================================================
-def measure(measurer: Measurer) -> dict:
+def measure(measurer: Measurer) -> list[dict]:
     row = measurer.row
     values = code_response(measurer.loaded, row.response, row.response_type, row.trials)
     measured = measure_response(values, row.response_type, measurer.table, measurer.column_types)
-    return measurer.identity | measured
+    return [measurer.identity | measured]
 
 
 def code_response(table: pd.DataFrame, response: str, response_type: str, trials: str) -> pd.Series:

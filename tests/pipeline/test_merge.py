@@ -11,7 +11,7 @@ import pytest
 import yaml
 from conftest import (
     FIXTURES,
-    MEASURED,
+    WRITTEN,
     ROOT,
     empty_registry,
     read_rows,
@@ -497,7 +497,7 @@ def test_a_merge_leaves_the_files_the_other_steps_write(merger):
         (merger.registry / name).write_bytes((FIXTURES / name).read_bytes())
     merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
-    names = ('fits.csv', 'flat.csv', 'flat_columns.csv', *MEASURED)
+    names = ('fits.csv', 'flat.csv', 'flat_columns.csv', *WRITTEN)
     written = {name: (merger.registry / name).read_bytes() for name in names}
     merger.merge(FIXTURES / 'registry_cattle.csv')
     assert {name: (merger.registry / name).read_bytes() for name in names} == written

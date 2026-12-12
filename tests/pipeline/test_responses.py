@@ -10,7 +10,7 @@ from pipeline.responses import RESPONSE_COLUMNS
 
 def measured_response(table: pd.DataFrame, cells: dict) -> pd.Series:
     """The responses.csv row of one registry row; a statistic left out is blank."""
-    measured = responses.measure(Measurer(table, parsed(cells)))
+    [measured] = responses.measure(Measurer(table, parsed(cells)))
     return pd.Series(measured).reindex(RESPONSE_COLUMNS)
 
 
