@@ -11,7 +11,7 @@ a registry row and its loaded table                    Fitter.run
 -> the rows its source fitted                          Preparations.prepare
 -> its formula fitted as written                       frequentist.fit
 -> the variance components, R² and ICC per factor      measure_fit
--> each factor named as the registry names it          name_factor
+-> each factor named as the registry names it          _name_factor
 -> the row's records in its run directory              Fitter.run
 -> fits.csv, in registry order                         Fitter.collect
 
@@ -35,8 +35,8 @@ from mixedbench.datasets import Loader
 from mixedbench.frequentist import Fit, fit
 from mixedbench.registry.installed import Preparations
 from mixedbench.registry.row import Row, parts, write_csv
-from pipeline.schema import IDENTITY
 from pipeline.frame import read_frame
+from pipeline.schema import IDENTITY
 
 HERE = Path(__file__).parent
 
@@ -122,21 +122,13 @@ def measure_fit(row: Row, fitted: Fit, table: pd.DataFrame) -> list[dict]:
     }
     if not fitted.estimated:
         return [identity | {'factor': factor} | shared for factor in row.grouping_factors]
-    residual = fitted.sigma2_residual
-    shared |= {
-        'sigma2_fixed': round(fitted.sigma2_fixed, 4),
-        'sigma2_random': round(fitted.sigma2_random, 4),
-        'sigma2_residual': None if residual is None else round(residual, 4),
-        'sigma2_distribution': round(fitted.sigma2_distribution, 4),
-        'sd_eta': round(fitted.sd_eta, 4),
-        'max_abs_eta': round(fitted.max_abs_eta, 4),
-        'r2_marginal': round(fitted.r2_marginal, 4),
-        'r2_conditional': round(fitted.r2_conditional, 4),
-    }
+    for statistic in (*ROW_STATISTICS, 'max_abs_eta'):
+        value = getattr(fitted, statistic)
+        shared[statistic] = None if value is None else round(value, 4)  # no residual but gaussian
     fits = []
     for factor, sigma2 in fitted.variances.items():
         per_factor = {
-            'factor': name_factor(factor, row, table),
+            'factor': _name_factor(factor, row, table),
             'q': fitted.q[factor],
             'sigma2': round(sigma2, 4),
             'icc': round(fitted.icc[factor], 4),
@@ -146,19 +138,19 @@ def measure_fit(row: Row, fitted: Fit, table: pd.DataFrame) -> list[dict]:
     return fits
 
 
-def name_factor(fitted: str, row: Row, table: pd.DataFrame) -> str:
+def _name_factor(fitted: str, row: Row, table: pd.DataFrame) -> str:
     """The registry's grouping factor that groups the rows as the fitted factor does, else the
     fitted factor's own name. lme4 names a factor by its columns, `herd:region` for
     `(1 | region/herd)`, which groups the rows as `herd` does where every herd lies in one region."""
     if not set(parts(fitted)) <= set(table.columns):  # an expression, such as `factor(year)`
         return fitted
     for factor in row.grouping_factors:
-        if groups_alike(table, factor, fitted):
+        if _groups_alike(table, factor, fitted):
             return factor
     return fitted
 
 
-def groups_alike(table: pd.DataFrame, a: str, b: str) -> bool:
+def _groups_alike(table: pd.DataFrame, a: str, b: str) -> bool:
     """Whether two factors split the rows that observe both into the same groups."""
     if set(parts(a)) == set(parts(b)):
         return True
@@ -174,8 +166,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('command', choices=('run', 'collect'), help='fit one row, or collect every row into fits.csv')
     parser.add_argument('index', type=int, nargs='?', help='the row to fit, by its 0-based index among the rows fitted')
-    parser.add_argument('--registry', type=Path, default=HERE.parent / 'registry', help='folder holding sources.yaml and the census tables')
-    parser.add_argument('--dir', type=Path, default=HERE.parent / 'fits', help='folder of the run directories')
+    parser.add_argument('--registry', type=Path, default=HERE.parent / 'registry', help='directory holding sources.yaml and the registry\'s files')
+    parser.add_argument('--dir', type=Path, default=HERE.parent / 'fits', help='directory of the run directories')
     args = parser.parse_args()
     # fmt: on
     fitter = Fitter(args.registry, Loader(args.registry / 'cache'), args.dir)
