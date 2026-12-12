@@ -12,7 +12,7 @@ import pytest
 import yaml
 from mixedbench import registry
 from mixedbench.registry.installed import Preparations
-from mixedbench.registry.row import COLUMNS, read_csv
+from mixedbench.registry.row import COLUMNS, join_id, read_csv
 
 from .conftest import installed_row
 
@@ -110,7 +110,7 @@ def test_every_line_of_a_fitted_row_carries_the_status_fits_gives_it() -> None:
     only while each line of one fit carries the fit's status."""
     statuses = registry.fits()
     for line in read_csv(registry.path('fits.csv')).to_dict('records'):
-        id = f'{line["source"]}/{line["object"]}/{line["model_index"]}'
+        id = join_id(line['source'], line['object'], line['model_index'])
         assert statuses[id] == line['status'], id
 
 
