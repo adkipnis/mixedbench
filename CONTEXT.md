@@ -101,46 +101,34 @@ diagnostics bar and the compute cap. The contract is the recipe and the suite th
 suites 1.1 and 1.2 share contract 1 and a problem keeps its hash across them.
 _Avoid_: benchmark, the registry, test set
 
+**Wide table**:
+Grouped data stored with one row per unit and its repeated measures as columns. Its stack makes
+the long form, one row per unit and occasion, which is the table the registry holds.
+_Avoid_: unstacked table, pivoted table
+
+**Stack**:
+The declared columns of a wide table that repeat each measure, in occasion order, with the
+occasion's values and the unit the occasions repeat within. An occasion is what the columns
+repeat over: a time, an arm, an item or a direction.
+_Avoid_: reshape, pivot, melt
+
+**Missing code**:
+A value a source writes in a column where a measurement is missing (`-9`, `?`), declared per
+column by the table's registry row and read as missing by the loader.
+_Avoid_: sentinel, NA value, placeholder
+
+### The pipeline
+
 **Pipeline**:
 The steps that write the released files: readings merged into the registry, the registry's
 fits and measurements, its rows admitted as candidates, and the candidates' references and
 frozen problems. Each step reruns whenever its input changes.
 _Avoid_: build (disposable output), survey
 
-### The survey
-
-**Survey**:
-The passes that found public grouped tables and read their documented models into the
-registry. Each pass runs once and is kept as evidence, where the pipeline reruns.
-_Avoid_: pipeline, census (the registry)
-
-**Tier**:
-One class of sources in the frame, read as one pass. The tiers are `R` CRAN packages, `E`
-ecosystem examples, `T` textbook companions, `D` data deposits of published papers and `O`
-open tabular repositories, in frame order, and a duplicate keeps its earliest member.
-_Avoid_: stratum (a hand sample's cell), category
-
 **Shard**:
-The output of one reading run, which the merge validates and writes into the survey's files.
+The output of one reading run, which the merge validates and writes into the registry's files.
 Agents write shards, never those files.
 _Avoid_: batch (a hand sample's 25 rows), patch
-
-**Help page**:
-The documentation a reading agent gets for one data object, the source's own page, README,
-codebook or a paper's methods, ending with the table's column types and first rows.
-_Avoid_: docs, metadata
-
-**Published model**:
-A model specification published for the table (a posterior, a Stan example, a textbook's
-worked example, a documentation example). Without one, the row's documented model is the
-reader's proposal.
-_Avoid_: true model, reference model
-
-**Hand sample**:
-The seeded sample of 100 rows of Tiers R, E, T and O, stratified by tier and confidence and
-checked by hand at the source. Its share of fields that stood is the registry's verification
-bar (ADR 0002).
-_Avoid_: spot check (the 20 rows per tier read before it), audit
 
 **Dimension**:
 A size of a table or of a grouping factor, measured by script per registry row or per grouping
@@ -167,27 +155,41 @@ A table of the survey's frame that no documented model fits with a random effect
 no column indexes a unit the rows repeat within. A wide table is not flat.
 _Avoid_: i.i.d. table, unclustered, exclusion (the bookkeeping entry)
 
-**Wide table**:
-Grouped data stored with one row per unit and its repeated measures as columns. Its stack makes
-the long form, one row per unit and occasion, which is the table the registry holds.
-_Avoid_: unstacked table, pivoted table
-
-**Stack**:
-The declared columns of a wide table that repeat each measure, in occasion order, with the
-occasion's values and the unit the occasions repeat within. An occasion is what the columns
-repeat over: a time, an arm, an item or a direction.
-_Avoid_: reshape, pivot, melt
-
-**Missing code**:
-A value a source writes in a column where a measurement is missing (`-9`, `?`), declared per
-column by the table's registry row and read as missing by the loader.
-_Avoid_: sentinel, NA value, placeholder
-
 **Flat sample**:
 Every flat table of the survey's frame, measured by script with the registry's per-column
 statistics and kept beside the registry, never in it. It is the reference for a generator's
 flat case and shows where grouped tables differ beyond the grouping factor.
 _Avoid_: control group, negative sample, flat registry
+
+### The survey
+
+**Survey**:
+The passes that found public grouped tables and read their documented models into the
+registry. Each pass runs once and is kept as evidence, where the pipeline reruns.
+_Avoid_: pipeline, census (the registry)
+
+**Tier**:
+One class of sources in the frame, read as one pass. The tiers are `R` CRAN packages, `E`
+ecosystem examples, `T` textbook companions, `D` data deposits of published papers and `O`
+open tabular repositories, in frame order, and a duplicate keeps its earliest member.
+_Avoid_: stratum (a hand sample's cell), category
+
+**Help page**:
+The documentation a reading agent gets for one data object, the source's own page, README,
+codebook or a paper's methods, ending with the table's column types and first rows.
+_Avoid_: docs, metadata
+
+**Published model**:
+A model specification published for the table (a posterior, a Stan example, a textbook's
+worked example, a documentation example). Without one, the row's documented model is the
+reader's proposal.
+_Avoid_: true model, reference model
+
+**Hand sample**:
+The seeded sample of 100 rows of Tiers R, E, T and O, stratified by tier and confidence and
+checked by hand at the source. Its share of fields that stood is the registry's verification
+bar (ADR 0002).
+_Avoid_: spot check (the 20 rows per tier read before it), audit
 
 ### References and results
 
