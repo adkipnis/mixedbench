@@ -33,6 +33,44 @@ from mixedbench.contract.problem import Prior, Problem, Scale
 
 
 # =====================================================================================
+# the contract hash
+# =====================================================================================
+# over values, so that a problem is the same whatever wrote its files
+def contract_hash(problem: Problem) -> str:
+    """sha256 over the record with sorted keys,
+    then every column in table order as its name, dtype and little-endian bytes."""
+    canonical = json.dumps(_serialize_record(problem), sort_keys=True, separators=(',', ':'))
+    digest = hashlib.sha256(canonical.encode())
+    for name, column in problem.table.items():
+        dtype, values = _serialize_column(column)
+        digest.update(f'{name}\0{dtype}\0'.encode())
+        digest.update(values)
+    return digest.hexdigest()
+
+
+def _serialize_record(problem: Problem) -> dict:
+    """Every field but the table, as JSON values: a numpy level as its Python number."""
+    values = {f.name: getattr(problem, f.name) for f in fields(Problem) if f.name != 'table'}
+    return json.loads(json.dumps(values, default=_serialize_value))
+
+
+def _serialize_value(value: Scale | Prior | np.generic | date) -> dict | int | float | str:
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, date):  # a level of R `Date`s, as pyreadr loads them
+        return value.isoformat()
+    return asdict(value)
+
+
+def _serialize_column(column: pd.Series) -> tuple[str, bytes]:
+    """Returns a float column as float64, an integer column in its own width."""
+    if pd.api.types.is_float_dtype(column.dtype):
+        return 'float64', column.to_numpy(dtype='<f8').tobytes()
+    values = column.to_numpy()
+    return str(values.dtype), values.astype(values.dtype.newbyteorder('<')).tobytes()
+
+
+# =====================================================================================
 # the files
 # =====================================================================================
 # the package's interface to a problem: written once, loaded anywhere
@@ -104,41 +142,3 @@ def digest_id(id: str) -> str:
     """Returns the name of an id's directory or file, from the id's sha256:
     an object name may hold `/`, `!`, commas and spaces, and the files carry the id itself."""
     return hashlib.sha256(id.encode()).hexdigest()[:16]
-
-
-# =====================================================================================
-# the contract hash
-# =====================================================================================
-# over values, so that a problem is the same whatever wrote its files
-def contract_hash(problem: Problem) -> str:
-    """sha256 over the record with sorted keys,
-    then every column in table order as its name, dtype and little-endian bytes."""
-    canonical = json.dumps(_serialize_record(problem), sort_keys=True, separators=(',', ':'))
-    digest = hashlib.sha256(canonical.encode())
-    for name, column in problem.table.items():
-        dtype, values = _serialize_column(column)
-        digest.update(f'{name}\0{dtype}\0'.encode())
-        digest.update(values)
-    return digest.hexdigest()
-
-
-def _serialize_record(problem: Problem) -> dict:
-    """Every field but the table, as JSON values: a numpy level as its Python number."""
-    values = {f.name: getattr(problem, f.name) for f in fields(Problem) if f.name != 'table'}
-    return json.loads(json.dumps(values, default=_serialize_value))
-
-
-def _serialize_value(value: Scale | Prior | np.generic | date) -> dict | int | float | str:
-    if isinstance(value, np.generic):
-        return value.item()
-    if isinstance(value, date):  # a level of R `Date`s, as pyreadr loads them
-        return value.isoformat()
-    return asdict(value)
-
-
-def _serialize_column(column: pd.Series) -> tuple[str, bytes]:
-    """Returns a float column as float64, an integer column in its own width."""
-    if pd.api.types.is_float_dtype(column.dtype):
-        return 'float64', column.to_numpy(dtype='<f8').tobytes()
-    values = column.to_numpy()
-    return str(values.dtype), values.astype(values.dtype.newbyteorder('<')).tobytes()
