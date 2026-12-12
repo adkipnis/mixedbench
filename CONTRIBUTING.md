@@ -40,11 +40,11 @@ src/mixedbench/
   suite/        a problem by its id, built on first use and checked against its suite
   references/   a problem's reference posterior, fitted by brms in R
   frequentist/  a mixed model's fit by lme4 in R, with its variance components
-registry/       the registry files (docs/registry.md), written by survey/merge.py and measure.py, summarized in SUMMARY.md
-suite/          the admission and reference-run scripts; per suite its candidates.csv, refused.csv,
-                references.csv and problems.csv
-survey/         the pipeline that built the registry
-tests/          mirrors src/
+pipeline/       the steps that write the registry and suite files (pipeline/README.md)
+registry/       the registry files (docs/registry.md), summarized in SUMMARY.md, and the
+                pipeline's unreleased files
+suite/          per suite its candidates.csv, refused.csv, references.csv and problems.csv
+tests/          mirrors src/ and pipeline/
 docs/adr/       the design decisions and why they were taken
 examples/       the demo notebook
 experiments/    the studies a decision or the paper rests on, rerunnable
@@ -68,7 +68,7 @@ GitHub walks through the fork, the branch and the pull request in
 Three rules keep results comparable:
 
 - **The contract does not move.** A change in `src/` leaves every contract hash as it is. CI
-  checks a sample of `suite/1.1/candidates.csv`; `uv run python suite/admit.py` checks all of
+  checks a sample of `suite/1.1/candidates.csv`; `uv run python -m pipeline.admit` checks all of
   them (it downloads every source, a few GB), after which `git diff suite/` must be empty. A change that moves a hash is a new
   contract version: discuss it in an issue first.
 - **The registry is written by script.** Nothing in `registry/` or `suite/<version>/` is edited
