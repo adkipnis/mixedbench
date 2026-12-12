@@ -6,8 +6,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from fetch import WeeklyFetch
 from mixedbench.datasets import Loader, ManifestRow, Source
+from pipeline.fetch import WeeklyFetch
 
 TABLE = b'group,y\na,1\nb,2\n'
 

@@ -18,10 +18,10 @@ import numpy as np
 import pandas as pd
 from mixedbench.contract import Problem, Refused, classify_relation, count_width
 from mixedbench.registry.row import Row, parts
-from schema import IDENTITY
+from pipeline.schema import IDENTITY
 
 if TYPE_CHECKING:  # only a type: measure.py imports this module
-    from measure import Measurer
+    from pipeline.measure import Measurer
 
 # =====================================================================================
 # globals

@@ -18,9 +18,9 @@ a candidate id or its index in the list           _resolve_id
 
 Run from the repo root:
 
-    uv run python suite/drive.py run 17
-    uv run python suite/drive.py collect
-    uv run python suite/drive.py freeze
+    uv run python -m pipeline.drive run 17
+    uv run python -m pipeline.drive collect
+    uv run python -m pipeline.drive freeze
 """
 
 from __future__ import annotations

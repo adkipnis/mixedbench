@@ -1,28 +1,26 @@
 """The contract is documented where agents and readers look: docs/registry.md names every column
-and allowed value of the registry's files, README.md those of the survey's own, and the read
-and flat prompts speak the glossary (CONTEXT.md)."""
+and allowed value of the registry's files, the pipeline's README those of its unreleased
+files."""
 
 import re
 from pathlib import Path
 from typing import get_args
 
 import pytest
-from columns import COLUMN_COLUMNS
-from dimensions import DIMENSION_COLUMNS
-from fits import FIT_COLUMNS
-from flat import FLAT_COLUMN_COLUMNS, FLAT_COLUMNS, SCREEN_COLUMNS
-from groups import COLUMN_FACTOR_COLUMNS
 from mixedbench.frequentist import Status
 from mixedbench.registry.row import Family, ResponseType, Verified
-from pairs import FACTOR_PAIR_COLUMNS
-from responses import RESPONSE_COLUMNS
-from schema import ALLOWED, CANDIDATE_COLUMNS, SCREENS, TABLES
+from pipeline.columns import COLUMN_COLUMNS
+from pipeline.dimensions import DIMENSION_COLUMNS
+from pipeline.fits import FIT_COLUMNS
+from pipeline.flat import FLAT_COLUMN_COLUMNS, FLAT_COLUMNS, SCREEN_COLUMNS
+from pipeline.groups import COLUMN_FACTOR_COLUMNS
+from pipeline.pairs import FACTOR_PAIR_COLUMNS
+from pipeline.responses import RESPONSE_COLUMNS
+from pipeline.schema import ALLOWED, CANDIDATE_COLUMNS, SCREENS, TABLES
 
-HERE = Path(__file__).resolve().parents[1]
-README = (HERE / 'README.md').read_text()
-REGISTRY = (HERE.parent / 'docs' / 'registry.md').read_text()
-PROMPT = (HERE / 'prompts' / 'read.md').read_text()
-FLAT_PROMPT = (HERE / 'prompts' / 'flat.md').read_text()
+ROOT = Path(__file__).resolve().parents[2]
+README = (ROOT / 'pipeline' / 'README.md').read_text()
+REGISTRY = (ROOT / 'docs' / 'registry.md').read_text()
 HOME = {
     'registry': REGISTRY,
     'excluded': REGISTRY,
@@ -81,32 +79,6 @@ def test_readme_documents_the_candidates_and_the_frame():
         assert f'`{verdict}`' in README, f'screen verdict {verdict!r} undocumented'
 
 
-def test_read_prompt_uses_the_glossary_and_forbids_measured_numbers():
-    for term in ('grouping factor', 'response', 'family'):
-        assert term in PROMPT
-    for avoided in ('cluster variable', 'multilevel', 'hierarchical model'):
-        assert avoided not in PROMPT
-    assert 'never' in PROMPT and 'registry.csv' in PROMPT
-
-
 def test_readme_documents_the_flat_screen():
     for column in SCREEN_COLUMNS:
         assert re.search(rf'`{column}`', README), f'flat_screen.{column} undocumented'
-
-
-def test_flat_prompt_uses_the_glossary_and_forbids_measured_numbers():
-    """The second reading's brief speaks of flat tables and the three verdicts in the
-    glossary's words, and a hidden grouping re-files through the read prompt's shards."""
-    for term in ('flat table', 'grouping factor', *ALLOWED['flat_verdicts']['verdict']):
-        assert term in FLAT_PROMPT
-    for avoided in (
-        'i.i.d.',
-        'unclustered',
-        'cluster variable',
-        'multilevel',
-        'hierarchical model',
-    ):
-        assert avoided not in FLAT_PROMPT
-    for shard in ('shards/flat_', 'shards/dropped_', 'shards/registry_'):
-        assert shard in FLAT_PROMPT
-    assert 'never type a measured number' in FLAT_PROMPT

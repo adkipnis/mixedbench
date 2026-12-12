@@ -6,14 +6,13 @@ import sys
 from pathlib import Path
 from typing import get_args
 
-import copies
 import pandas as pd
 import pytest
 import yaml
 from conftest import (
     FIXTURES,
     MEASURED,
-    SURVEY,
+    ROOT,
     empty_census,
     merge_shard,
     read_rows,
@@ -21,12 +20,13 @@ from conftest import (
     scratch_merger,
     serve_plots,
 )
-from merge import Merger, ShardRefused
 from mixedbench.datasets import Loader
 from mixedbench.registry.row import read_csv, write_csv
 from mixedbench.suite.members import Tier
-from schema import TIERS
-from sources import read_frame
+from pipeline import copies
+from pipeline.merge import Merger, ShardRefused
+from pipeline.schema import TIERS
+from pipeline.sources import read_frame
 
 RENAMED_TYPES = 'area=categorical;farm=categorical;type=categorical;diet=categorical'
 
@@ -498,7 +498,9 @@ def test_the_merge_script_merges_several_shards_in_turn(merger):
     empty_census(merger.registry)
 
     folders = ['--registry', merger.registry, '--survey', merger.survey]
-    subprocess.run([sys.executable, SURVEY / 'merge.py', *shards, *folders], check=True)
+    subprocess.run(
+        [sys.executable, '-m', 'pipeline.merge', *shards, *folders], cwd=ROOT, check=True
+    )
 
     assert {name: (merger.registry / name).read_bytes() for name in names} == merged
 

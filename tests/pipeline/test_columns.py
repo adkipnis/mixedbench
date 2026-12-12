@@ -2,16 +2,15 @@
 correlations, each expected value worked by hand or by scipy, and the shares' ranges over
 generated tables."""
 
-import columns
 import numpy as np
 import pandas as pd
 import pytest
-from columns import COLUMN_STATISTICS
 from conftest import GENERATED, as_ordered, measured_columns, parsed, rounded_floats, tables
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from measure import Measurer
-
+from pipeline import columns
+from pipeline.columns import COLUMN_STATISTICS
+from pipeline.measure import Measurer
 
 SHARES = ('outlier_share', 'zero_share', 'min_share', 'max_share', 'unique_share', 'rare_level_share', 'max_abs_rho')  # fmt: skip
 

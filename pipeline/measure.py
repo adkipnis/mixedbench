@@ -21,8 +21,8 @@ before a release. A cluster array task measures one row, named by its index in r
 that a crash costs one row; the collect writes the measured files and the summary. Run from the
 repo root:
 
-    uv run python survey/measure.py run 17
-    uv run python survey/measure.py collect
+    uv run python -m pipeline.measure run 17
+    uv run python -m pipeline.measure collect
 """
 
 from __future__ import annotations
@@ -31,17 +31,13 @@ import argparse
 import json
 from pathlib import Path
 
-import columns
-import dimensions
-import groups
-import pairs
 import pandas as pd
-import responses
 from mixedbench.contract import column_kind, digest_id, with_composites
 from mixedbench.datasets import Loader
 from mixedbench.registry.row import Row, read_csv, write_csv
-from schema import IDENTITY
-from sources import read_frame
+from pipeline import columns, dimensions, groups, pairs, responses
+from pipeline.schema import IDENTITY
+from pipeline.sources import read_frame
 
 HERE = Path(__file__).parent
 
@@ -146,14 +142,15 @@ class Measurement:
 # main
 # =====================================================================================
 if __name__ == '__main__':
-    from summarize import Summarizer  # imported here: summarize imports the measured modules
+    # imported here: summarize imports the measured modules
+    from pipeline.summarize import Summarizer
 
     # fmt: off
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('command', choices=('run', 'collect'), help='measure one row, or collect every row into the measured files and the summary')
     parser.add_argument('index', type=int, nargs='?', help='the row to measure, by its 0-based index in registry.csv')
     parser.add_argument('--registry', type=Path, default=HERE.parent / 'registry', help='folder holding sources.yaml and the census tables')
-    parser.add_argument('--survey', type=Path, default=HERE, help='folder holding the duplicates and dropped tables')
+    parser.add_argument('--survey', type=Path, default=HERE.parent / 'registry', help='folder holding the duplicates and dropped tables')
     parser.add_argument('--dir', type=Path, default=HERE.parent / 'measure', help='folder of the rows\' records')
     args = parser.parse_args()
     # fmt: on

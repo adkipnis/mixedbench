@@ -27,7 +27,7 @@ from itertools import combinations
 
 import numpy as np
 import pandas as pd
-from sources import Key
+from pipeline.sources import Key
 
 # =====================================================================================
 # the rule

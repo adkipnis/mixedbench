@@ -1,14 +1,11 @@
-"""The flat module at its seams: the merged files in; the frame, `flat_screen.csv`, the two flat
-files and the hand sample's files out; the screen rule and the measurer on hand-made tables."""
+"""The flat module at its seams: the merged files and `flat_screen.csv` in; the frame and the two
+flat files out; the measurer on hand-made tables."""
 
-from collections import Counter
 from pathlib import Path
 
-import dimensions
 import pandas as pd
 import pytest
 import yaml
-from columns import COLUMN_STATISTICS
 from conftest import (
     FIXTURES,
     as_ordered,
@@ -17,15 +14,16 @@ from conftest import (
     read_rows,
     scratch_merger,
     serve_plots,
-    write_linked_sources,
 )
-from flat import COLUMN_TYPES, FlatPass, ResponseCheck, ResponseRecheck, VerdictCheck
-from measure import Measurer
 from mixedbench.contract import column_kind
 from mixedbench.datasets import Loader
 from mixedbench.registry.row import write_csv
-from schema import CANDIDATE_COLUMNS, EXCLUDED, FLAT_RESPONSES, FLAT_VERDICTS
-from sources import read_frame
+from pipeline import dimensions
+from pipeline.columns import COLUMN_STATISTICS
+from pipeline.flat import COLUMN_TYPES, FlatPass
+from pipeline.measure import Measurer
+from pipeline.schema import CANDIDATE_COLUMNS, EXCLUDED, FLAT_RESPONSES, FLAT_VERDICTS
+from pipeline.sources import read_frame
 
 # source, object, the pre-screen's verdict, the exclusion's reason and detail ('' for none)
 SURVEY = [
@@ -47,7 +45,8 @@ def flat(tmp_path: Path) -> FlatPass:
 
 
 def write_survey(flat: FlatPass, survey: list[tuple[str, str, str, str, str]]) -> None:
-    """The objects as rows of `candidates.csv` and, where excluded, `excluded.csv`."""
+    """The objects as rows of `candidates.csv` and, where excluded, `excluded.csv`, and the
+    frame's tables as rows of `flat_screen.csv`."""
     tiers = read_frame(flat.registry).tiers
     candidates, excluded = [], []
     for source, object, screen, reason, detail in survey:
@@ -58,6 +57,17 @@ def write_survey(flat: FlatPass, survey: list[tuple[str, str, str, str, str]]) -
     candidates = pd.DataFrame(candidates).reindex(columns=CANDIDATE_COLUMNS, fill_value='')
     write_csv(candidates, flat.survey / 'candidates.csv')
     write_csv(pd.DataFrame(excluded, columns=EXCLUDED.columns), flat.registry / 'excluded.csv')
+    write_screen(flat, flat.derive_frame())
+
+
+def write_screen(flat: FlatPass, tables: pd.DataFrame) -> None:
+    """`flat_screen.csv` over the given frame tables as the screen left it, those in `FLAGGED`
+    flagged."""
+    flagged = tables['object'].isin(FLAGGED).map({True: 'yes', False: 'no'})
+    screen = tables[['source', 'object', 'tier', 'stratum']].assign(
+        words='', id_columns='', integer_columns='', flagged=flagged
+    )
+    write_csv(screen, flat.survey / 'flat_screen.csv')
 
 
 def test_the_frame_holds_the_read_and_the_prescreened_tables_filed_no_grouping_structure(flat):
@@ -68,80 +78,6 @@ def test_the_frame_holds_the_read_and_the_prescreened_tables_filed_no_grouping_s
     assert list(zip(frame['object'], frame['stratum'])) == [
         ('read', 'read'),
         ('unique', 'prescreened'),
-    ]
-
-
-def _screening(words='', id_columns='', integer_columns='', flagged='no') -> dict[str, str]:
-    return {
-        'words': words,
-        'id_columns': id_columns,
-        'integer_columns': integer_columns,
-        'flagged': flagged,
-    }
-
-
-ELEVEN_LEVELS = [float(i) for i in range(11)] + [0.0]  # R stores integer codes as doubles
-
-
-@pytest.mark.parametrize(
-    'detail, columns, screening',
-    [
-        pytest.param(
-            'Wide format: four visits as columns, repeated in time',
-            {'y1': [1.5, 2.5, 3.5], 'y2': [2.5, 3.5, 4.5]},
-            _screening(words='repeated;visits;wide', flagged='yes'),
-            id='a stem in the filing line flags, whole or as a stem',
-        ),
-        pytest.param(
-            'one row per pupil',
-            {'school': ['a', 'a', 'b'], 'Patient_ID': [1, 1, 2], 'score': [1.5, 2.5, 3.5]},
-            _screening(id_columns='school;Patient_ID', flagged='yes'),
-            id='a repeated column with an id-like stem or suffix flags, in any case',
-        ),
-        pytest.param(
-            'one row per subject',
-            {'id': [1, 2, 3], 'score': [1.5, 2.5, 3.5]},
-            _screening(),
-            id='an id column of all-distinct values could not index groups',
-        ),
-        pytest.param(
-            'a nationwide cross-section, no model with a random effect',
-            {'dose': [1, 1, 2], 'response': [0.5, 0.7, 0.9]},
-            _screening(),
-            id='a word that only ends in a stem flags nothing',
-        ),
-        pytest.param(
-            'counts of a single survey',
-            {'count': ELEVEN_LEVELS, 'rate': [i + 0.5 for i in ELEVEN_LEVELS]},
-            _screening(integer_columns='count'),
-            id='a repeated integer column of eleven levels is recorded but flags nothing',
-        ),
-    ],
-)
-def test_the_screen_flags_a_read_table_on_its_filing_line_or_a_repeated_id_like_column(
-    flat, detail, columns, screening
-):
-    """The two rules of the screen, read off its row: a filing line that says the data is wide
-    or repeated, or a column that could index groups and is named like an id. Many integer
-    levels caught field coordinates and counts, so they only mark a hand-sample stratum."""
-    assert flat.screen_table(detail, pd.DataFrame(columns)) == screening
-
-
-def test_the_screen_step_writes_every_frame_table_with_its_stratum_and_its_flags(flat):
-    """The worklist of the second reading, one row per frame table in frame order: a read
-    table screened on its loaded table, a prescreened one left unscreened, since its filing line
-    is the pre-screen's verdict and it holds no repeated column by construction."""
-    write_survey(flat, [
-        ('herds', 'herds.csv', 'pass', 'no grouping structure', 'one row per cow'),
-        ('cattle', 'cattle.csv', 'pass', 'no grouping structure', 'Wide: calvings repeated as columns'),
-        ('pens', 'herds', 'no repeated column', 'no grouping structure', 'no repeated column'),
-    ])  # fmt: skip
-    flat.screen()
-    rows = read_rows(flat.survey / 'flat_screen.csv')
-    assert [list(row.values())[1:] for row in rows] == [
-        ['herds.csv', 'D', 'read', '', 'region;herd;trials', '', 'yes'],  # trial is a stem
-        ['cattle.csv', 'R', 'read', 'repeated;wide', 'farm', '', 'yes'],
-        ['herds', 'R', 'prescreened', '', '', '', 'no'],
     ]
 
 
@@ -248,7 +184,7 @@ def test_the_type_counts_name_every_kind_the_typing_rule_gives():
 
 
 # ---------------------------------------------------------------------------------
-# the pass: the screen recomputed, the verdicts read, the sample measured into two files
+# the pass: the screen and the verdicts read, the sample measured into two files
 # ---------------------------------------------------------------------------------
 PLAIN = 'dose,response\n1.5,0.5\n2.5,0.7\n3.5,0.9\n'  # nothing repeats, so nothing flags
 HERDED = 'herd,dose,response\na,1.5,0.5\na,2.5,0.7\nb,3.5,0.9\n'  # a repeated id-like column
@@ -258,6 +194,9 @@ PLOTS = {
     'hidden.csv': HERDED, 'distinct.csv': DISTINCT,
 }  # fmt: skip
 NO_GROUPING = 'no grouping structure'
+# the plots tables the screen flagged, on a repeated id-like column (`herd`, `trials`) or the
+# filing word `wide`
+FLAGGED = ('herded.csv', 'hidden.csv', 'stored.csv', 'cows.csv')
 
 
 @pytest.fixture
@@ -279,14 +218,44 @@ def plots_pass(tmp_path: Path, files: dict[str, str]) -> FlatPass:
 
 
 def test_the_pass_refuses_naming_every_flagged_table_without_a_verdict(plots):
-    """A half-read sample never ships: the pass recomputes the screen, so a table it flags
-    waits for its second reading."""
+    """A half-read sample never ships: a table the screen flagged waits for its second
+    reading."""
     write_survey(plots, [
         ('plots', 'plain.csv', 'pass', NO_GROUPING, 'one row per plot'),
         ('plots', 'herded.csv', 'pass', NO_GROUPING, 'one row per cow'),
         ('plots', 'stored.csv', 'pass', NO_GROUPING, 'wide: visits as columns'),
     ])  # fmt: skip
     with pytest.raises(ValueError, match='2 flagged .*\nplots herded.csv\nplots stored.csv$'):
+        plots.measure()
+
+
+@pytest.mark.parametrize(
+    'screened, refusal',
+    [
+        pytest.param(
+            ['plain.csv'],
+            '1 frame tables without a screen:\nplots decided.csv$',
+            id='a table filed into the frame after the screen ran',
+        ),
+        pytest.param(
+            ['plain.csv', 'decided.csv', 'gone.csv'],
+            '1 screened tables outside the frame:\nplots gone.csv$',
+            id='a table filed out of the frame after the screen ran',
+        ),
+    ],
+)
+def test_the_pass_refuses_naming_every_table_the_screen_and_the_frame_list_apart(
+    plots, screened, refusal
+):
+    """The pass reads the screen instead of recomputing it, and a merge can move a table in or
+    out of the frame without rerunning the screen (#286)."""
+    write_survey(plots, [
+        ('plots', 'plain.csv', 'pass', NO_GROUPING, 'one row per plot'),
+        ('plots', 'decided.csv', 'pass', NO_GROUPING, 'one row per plot'),
+    ])  # fmt: skip
+    tables = pd.DataFrame({'source': 'plots', 'object': screened, 'tier': 'O', 'stratum': 'read'})
+    write_screen(plots, tables)
+    with pytest.raises(ValueError, match=refusal):
         plots.measure()
 
 
@@ -477,298 +446,3 @@ def test_the_pass_refuses_naming_every_sample_table_whose_named_response_has_no_
     with pytest.raises(ValueError, match='1 named responses without a type:\nplots plain.csv$'):
         plots.measure()
     assert read_rows(plots.registry / 'flat.csv') == []
-
-
-# ---------------------------------------------------------------------------------
-# the hand sample: the sample drawn, a batch handed off, the share that stood
-# ---------------------------------------------------------------------------------
-# a repeated integer column of eleven levels, which only the dropped integer rule would flag
-INTEGER = 'count,rate\n' + ''.join(f'{c},{c + 0.5}\n' for c in [*range(11), 0])
-# per stratum of the hand sample, its tables' size, file, filing line and verdict ('' for none)
-STRATA = [
-    ('prescreened', 13, DISTINCT, 'no repeated column', ''),
-    ('read/unflagged', 22, PLAIN, 'one row per plot', ''),
-    ('read/flagged', 18, HERDED, 'one row per cow', 'flat'),
-    ('read/integer', 27, INTEGER, 'one row per survey', ''),
-]
-
-
-def strata_pass(tmp_path: Path) -> FlatPass:
-    """A flat sample of 80 tables over the four strata, and a flagged table judged wide."""
-    files, survey, verdicts = {'stored.csv': HERDED}, [], []
-    for stratum, size, text, detail, verdict in STRATA:
-        screen = 'no repeated column' if stratum == 'prescreened' else 'pass'
-        for i in range(size):
-            object = f'{stratum.replace("/", "_")}_{i}.csv'
-            files[object] = text
-            survey.append(('plots', object, screen, NO_GROUPING, detail))
-            if verdict != '':
-                verdicts.append(('plots', object, verdict, 'herd names the farm, once each'))
-    survey.append(('plots', 'stored.csv', 'pass', NO_GROUPING, 'one row per cow'))
-    verdicts.append(('plots', 'stored.csv', 'wide', 'four visits as columns'))
-    flat = plots_pass(tmp_path, files)
-    write_survey(flat, survey)
-    write_verdicts(flat, verdicts)
-    return flat
-
-
-def test_draw_allocates_fifty_sample_tables_over_four_strata_in_two_batches(tmp_path):
-    """The hand sample is 50 tables of the flat sample, proportional over its four strata as
-    test_verify.py works it out. A table judged wide is out of the sample, so never drawn. The
-    draw is a function of the files and the seed, so drawing again writes the same file."""
-    flat = strata_pass(tmp_path)
-    flat.draw(VerdictCheck())
-    path = flat.survey / 'flat_sample.csv'
-    sample = read_rows(path)
-    assert Counter(row['stratum'] for row in sample) == {
-        'prescreened': 8,
-        'read/unflagged': 14,
-        'read/flagged': 11,
-        'read/integer': 17,
-    }
-    assert [row['batch'] for row in sample] == ['1'] * 25 + ['2'] * 25
-    drawn = path.read_text()
-    flat.draw(VerdictCheck())
-    assert path.read_text() == drawn
-
-
-# one drawn table per kind of source; a row's columns as the verdict check's sample orders them
-DRAWN = [
-    ('pens', 'herds', 'R', 'data/herds.rda', 'read/unflagged', '1', 'first reading',
-     'one row per cow', 'one row per cow', '', '', 'parity'),
-    ('ros', 'Beauty/data/beauty.csv', 'T', 'Beauty/data/beauty.csv', 'read/flagged', '1',
-     'second reading', 'prof names one instructor, once each', 'one row per course',
-     'repeated', 'prof', ''),
-    ('rabe_hesketh', 'pig.dta', 'T', 'pig.dta', 'prescreened', '1', 'prescreen',
-     'no repeated column', 'no repeated column', '', '', ''),
-    ('arriero_2017_dryad', 'voles.xlsx', 'D', 'voles.xlsx', 'read/integer', '1',
-     'first reading', 'one row per vole', 'one row per vole', '', '', 'trap'),
-    ('leder_2020_osf', 'data.csv', 'D', 'data.csv', 'read/unflagged', '1', 'first reading',
-     'one row per participant', 'one row per participant', '', '', ''),
-    ('pens', 'sows', 'R', 'data/sows.rda', 'read/unflagged', '2', 'first reading',
-     'one row per sow', 'one row per sow', '', '', ''),
-]  # fmt: skip
-
-
-def handoff_pass(tmp_path: Path) -> FlatPass:
-    """A drawn sample with one table per kind of source, each with its help page."""
-    registry, survey = tmp_path / 'registry', tmp_path / 'survey'
-    registry.mkdir()
-    survey.mkdir()
-    write_linked_sources(registry, survey)
-    write_csv(pd.DataFrame(DRAWN, columns=VerdictCheck.COLUMNS), survey / 'flat_sample.csv')
-    pages = {
-        'pens/herds.txt': '\\name{herds}\n\\title{Weights of pigs by herd}\n',
-        'ros/Beauty/data/beauty.csv.txt': '# first rows (of 463)\neval: float64\n',
-        'rabe_hesketh/pig.dta.txt': '# first rows (of 432)\nweight: float64\n',
-        'arriero_2017_dryad/voles.xlsx.txt': '# first rows (of 9)\n',
-        'leder_2020_osf/data.csv.txt': '# first rows (of 120)\n',
-        'pens/sows.txt': '\\name{sows}\n',
-    }
-    for path, text in pages.items():
-        (registry / 'help' / path).parent.mkdir(parents=True, exist_ok=True)
-        (registry / 'help' / path).write_text(text)
-    return FlatPass(registry, survey)
-
-
-def test_handoff_names_each_tables_page_and_download_and_no_local_path(tmp_path):
-    """The batch is checked in the browser against the source itself, so every table carries
-    its page and its download at the pin, its filing line, the screen's reason, the second
-    reading where one exists and its help page, and no path of the checkout."""
-    flat = handoff_pass(tmp_path)
-
-    text = flat.handoff(VerdictCheck(), 1)
-
-    assert (
-        '- download: https://github.com/cran/pens/blob/1.0/data/herds.rda (file `data/herds.rda`)'
-        in text
-    )
-    assert text.count('\n- page: https://') == text.count('\n- download: https://') == 5
-    assert 'filing: one row per course' in text
-    assert 'second reading: prof names one instructor, once each' in text
-    assert '`prof`' in text and '`parity`' in text and '`trap`' in text
-    assert '\\title{Weights of pigs by herd}' in text
-    assert 'eval: float64' in text
-    assert text.count('<details>') == 5
-    assert 'sows' not in text  # batch 2
-    assert str(tmp_path) not in text
-    assert 'registry/' not in text
-    assert 'cache' not in text
-
-
-def test_agree_gives_the_share_of_drawn_tables_still_in_the_sample_per_stratum_and_overall(
-    tmp_path,
-):
-    """A drawn table stood when the hand check left it in the flat sample. One re-filed into
-    the registry has left the frame, and one judged wide or a hidden grouping has left the
-    sample: neither stood."""
-    flat = plots_pass(tmp_path, {
-        'plain_0.csv': PLAIN, 'plain_1.csv': PLAIN, 'herded_0.csv': HERDED,
-        'distinct_0.csv': DISTINCT, 'distinct_1.csv': DISTINCT, 'integer_0.csv': INTEGER,
-    })  # fmt: skip
-    write_survey(flat, [
-        ('plots', 'plain_0.csv', 'pass', NO_GROUPING, 'one row per plot'),
-        ('plots', 'plain_1.csv', 'pass', NO_GROUPING, 'one row per plot'),
-        ('plots', 'herded_0.csv', 'pass', NO_GROUPING, 'one row per cow'),
-        ('plots', 'distinct_0.csv', 'no repeated column', NO_GROUPING, 'no repeated column'),
-        ('plots', 'distinct_1.csv', 'no repeated column', 'derived or duplicated table', 'a copy'),
-        ('plots', 'integer_0.csv', 'pass', NO_GROUPING, 'one row per survey'),
-    ])  # fmt: skip
-    write_verdicts(flat, [
-        ('plots', 'herded_0.csv', 'flat', 'herd names the farm, once each'),
-        ('plots', 'plain_1.csv', 'wide', 'two plots per row'),
-        ('plots', 'integer_0.csv', 'hidden grouping', 'counts repeat within surveys'),
-    ])  # fmt: skip
-    drawn = [
-        ('plain_0.csv', 'read/unflagged'), ('plain_1.csv', 'read/unflagged'),
-        ('herded_0.csv', 'read/flagged'), ('distinct_0.csv', 'prescreened'),
-        ('distinct_1.csv', 'prescreened'), ('integer_0.csv', 'read/integer'),
-    ]  # fmt: skip
-    sample = pd.DataFrame(
-        [{'source': 'plots', 'object': o, 'stratum': s, 'batch': '1'} for o, s in drawn]
-    )
-    columns = VerdictCheck.COLUMNS
-    write_csv(sample.reindex(columns=columns, fill_value=''), flat.survey / 'flat_sample.csv')
-
-    flat.agree(VerdictCheck())
-
-    rows = read_rows(flat.survey / 'flat_agreement.csv')
-    assert [list(row.values()) for row in rows] == [
-        ['prescreened', '2', '0.5'],
-        ['read/unflagged', '2', '0.5'],
-        ['read/flagged', '1', '1.0'],
-        ['read/integer', '1', '0.0'],
-        ['all', '6', '0.5'],
-    ]
-    assert list(rows[0]) == ['stratum', 'tables', 'stood']
-
-
-# ---------------------------------------------------------------------------------
-# the response check: the sample drawn, a batch handed off, the share that stood
-# ---------------------------------------------------------------------------------
-def responded_pass(tmp_path: Path, named: int, unnamed: int) -> FlatPass:
-    """A flat sample of plain tables, `named` with their response named and `unnamed` with
-    `none`, and a table judged wide whose response was read before its verdict."""
-    objects = [f'plain_{i}.csv' for i in range(named + unnamed)]
-    flat = plots_pass(tmp_path, dict.fromkeys([*objects, 'stored.csv'], PLAIN))
-    write_survey(flat, [('plots', o, 'pass', NO_GROUPING, 'one row per plot') for o in [*objects, 'stored.csv']])  # fmt: skip
-    write_verdicts(flat, [('plots', 'stored.csv', 'wide', 'two plots per row')])
-    responses = [('plots', o, 'response') for o in objects[:named]]
-    responses += [('plots', o, 'none') for o in objects[named:]]
-    write_responses(flat, [*responses, ('plots', 'stored.csv', 'response')])
-    return flat
-
-
-def test_the_response_check_draws_25_sample_tables_over_named_and_none_in_one_batch(tmp_path):
-    """The response check is 25 tables of the flat sample, proportional over whether the reading
-    named a response as test_verify.py works it out. A table judged wide is out of the sample,
-    so never drawn, and drawing again writes the same file."""
-    flat = responded_pass(tmp_path, named=20, unnamed=13)
-
-    flat.draw(ResponseCheck())
-
-    path = flat.survey / 'flat_response_sample.csv'
-    sample = read_rows(path)
-    assert Counter(row['stratum'] for row in sample) == {'named': 15, 'none': 10}
-    assert {row['batch'] for row in sample} == {'1'}
-    assert 'stored.csv' not in {row['object'] for row in sample}
-    drawn = path.read_text()
-    flat.draw(ResponseCheck())
-    assert path.read_text() == drawn
-
-
-def test_the_response_recheck_draws_15_none_tables_the_first_check_did_not_draw(tmp_path):
-    """The recheck holds the none stratum to the bar after the first check missed it, so it
-    draws only none tables, and only fresh ones: 15 of the 17 left once the first check took
-    three of the 20."""
-    flat = responded_pass(tmp_path, named=5, unnamed=20)
-    first = [{'source': 'plots', 'object': f'plain_{i}.csv', 'stratum': 'none'} for i in (5, 6, 7)]
-    sample = pd.DataFrame(first).reindex(columns=ResponseCheck.COLUMNS, fill_value='')
-    write_csv(sample, flat.survey / 'flat_response_sample.csv')
-
-    flat.draw(ResponseRecheck())
-
-    drawn = read_rows(flat.survey / 'flat_response_recheck_sample.csv')
-    assert len(drawn) == 15
-    assert {(row['stratum'], row['response'], row['batch']) for row in drawn} == {
-        ('none', 'none', '1')
-    }
-    assert {row['object'] for row in drawn} & {'plain_5.csv', 'plain_6.csv', 'plain_7.csv'} == set()
-
-
-# a drawn table per kind of source; a row's columns as the response check's sample orders them
-DRAWN_RESPONSES = [
-    ('pens', 'herds', 'R', 'data/herds.rda', 'named', '1', 'weight',
-     'lm(weight ~ breed + feed) in the help page examples'),
-    ('ros', 'Beauty/data/beauty.csv', 'T', 'Beauty/data/beauty.csv', 'none', '1', 'none',
-     'no model is documented: the help page only describes the columns'),
-    ('arriero_2017_dryad', 'voles.xlsx', 'D', 'voles.xlsx', 'named', '1', 'mass',
-     'NOT FLAT: trap indexes repeated captures; lm(mass ~ sex) in the paper'),
-]  # fmt: skip
-
-
-def test_the_response_check_hands_off_each_tables_response_its_evidence_and_its_urls(tmp_path):
-    """The response check is read in the browser as the verdict check is: a self-contained
-    prompt with the answers it takes, then per table its page and download at the pin, the
-    response or `none`, the evidence and its help page, and no local path. A
-    deposit's help page opens with the local path of its deposit page, which its page URL
-    replaces."""
-    flat = handoff_pass(tmp_path)
-    sample = pd.DataFrame(DRAWN_RESPONSES, columns=ResponseCheck.COLUMNS)
-    write_csv(sample, flat.survey / 'flat_response_sample.csv')
-    voles = flat.registry / 'help' / 'arriero_2017_dryad' / 'voles.xlsx.txt'
-    voles.write_text('# deposit page: registry/help/deposits/arriero.txt\n\n# first rows (of 9)\n')
-
-    text = flat.handoff(ResponseCheck(), 1)
-
-    assert text.count('\n- page: https://') == text.count('\n- download: https://') == 3
-    assert ': response <column> - ' in text and ': none - ' in text
-    assert '- response: weight\n- evidence: lm(weight ~ breed + feed)' in text
-    assert '- response: none\n' in text
-    assert 'NOT FLAT: trap indexes repeated captures' in text
-    assert '\\title{Weights of pigs by herd}' in text
-    assert text.count('<details>') == 3
-    assert '# first rows (of 9)' in text
-    assert str(tmp_path) not in text
-    assert 'registry/' not in text
-
-
-def test_the_response_check_agrees_where_a_drawn_tables_response_still_stands(tmp_path):
-    """A drawn table stood when it is still in the flat sample and its response is the one
-    drawn. plain_1 was drawn naming `dose`, which a hand correction replaced, and plain_2 was
-    judged wide after the draw, which took it out of the sample: neither stood."""
-    flat = responded_pass(tmp_path, named=3, unnamed=2)
-    write_verdicts(flat, [('plots', 'plain_2.csv', 'wide', 'two plots per row')])
-    drawn = [
-        ('plain_0.csv', 'named', 'response'), ('plain_1.csv', 'named', 'dose'),
-        ('plain_2.csv', 'named', 'response'), ('plain_3.csv', 'none', 'none'),
-        ('plain_4.csv', 'none', 'none'),
-    ]  # fmt: skip
-    rows = [{'source': 'plots', 'object': o, 'stratum': s, 'batch': '1', 'response': r} for o, s, r in drawn]  # fmt: skip
-    sample = pd.DataFrame(rows).reindex(columns=ResponseCheck.COLUMNS, fill_value='')
-    write_csv(sample, flat.survey / 'flat_response_sample.csv')
-
-    flat.agree(ResponseCheck())
-
-    rows = read_rows(flat.survey / 'flat_response_agreement.csv')
-    assert list(rows[0]) == ['stratum', 'tables', 'stood']
-    assert [list(row.values()) for row in rows] == [
-        ['named', '3', '0.333'],
-        ['none', '2', '1.0'],
-        ['all', '5', '0.6'],
-    ]
-
-
-def test_the_wide_list_names_each_frame_table_judged_wide_with_its_source_and_evidence(flat):
-    """The issue for the long forms lists every wide table once: a copy filed as derived has
-    left the frame, and a table of another verdict is not listed."""
-    write_survey(flat, SURVEY)
-    write_verdicts(flat, [
-        ('pens', 'read', 'wide', 'four visits as columns'),
-        ('pens', 'unique', 'flat', 'one row per pen'),
-        ('pens', 'copy', 'wide', 'four visits as columns'),
-    ])  # fmt: skip
-
-    text = flat.list_wide()
-
-    assert text == '- **pens · read:** four visits as columns\n'

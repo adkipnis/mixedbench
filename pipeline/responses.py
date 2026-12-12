@@ -15,13 +15,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import columns
 import pandas as pd
-from columns import COLUMN_STATISTICS
-from schema import IDENTITY
+from pipeline import columns
+from pipeline.columns import COLUMN_STATISTICS
+from pipeline.schema import IDENTITY
 
 if TYPE_CHECKING:  # only a type: measure.py imports this module
-    from measure import Measurer
+    from pipeline.measure import Measurer
 
 # =====================================================================================
 # globals

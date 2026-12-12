@@ -5,14 +5,12 @@ registry row, collected into the measured files."""
 import subprocess
 import sys
 
-import columns
-import dimensions
 import pandas as pd
 import pytest
 from conftest import (
     FIXTURES,
     MEASURED,
-    SURVEY,
+    ROOT,
     as_ordered,
     measured_column_factors,
     merge_shard,
@@ -20,8 +18,9 @@ from conftest import (
     read_rows,
     run_measure,
 )
-from measure import Measurement, Measurer
 from mixedbench.registry.row import read_csv, write_csv
+from pipeline import columns, dimensions
+from pipeline.measure import Measurement, Measurer
 
 
 def test_rows_without_a_measured_response_are_not_observations(herds, rows):
@@ -190,5 +189,7 @@ def test_the_measure_script_writes_the_measured_files_and_the_summary(merger):
         (merger.registry / name).unlink()
     folders = ['--registry', merger.registry, '--survey', merger.survey, '--dir', merger.survey / 'measure']  # fmt: skip
     for command in (['run', '0'], ['run', '1'], ['collect']):
-        subprocess.run([sys.executable, SURVEY / 'measure.py', *command, *folders], check=True)
+        subprocess.run(
+            [sys.executable, '-m', 'pipeline.measure', *command, *folders], cwd=ROOT, check=True
+        )
     assert {name: (merger.registry / name).read_bytes() for name in MEASURED} == measured

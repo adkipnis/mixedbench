@@ -8,7 +8,7 @@ import pytest
 import yaml
 from conftest import FIXTURES, merge_shard, read_rows, run_measure
 from mixedbench.registry.row import write_csv
-from summarize import PRACTICE, PRACTICE_FAMILIES, TEMPLATE
+from pipeline.summarize import PRACTICE, PRACTICE_FAMILIES, TEMPLATE
 
 QUANTILE_KEYS = ('n', 'min', 'p5', 'p10', 'p50', 'p90', 'p95', 'max')
 FACTOR_AXES = ('n_groups', 'group_size_min', 'group_size_p10', 'group_size_p50', 'group_size_p90', 'group_size_max', 'singleton_share', 'cv', 'alpha')  # fmt: skip

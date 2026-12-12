@@ -1,5 +1,5 @@
 # The weekly fetch of ADR 0003: every source a registry object loads from, fetched with checksum
-# verification (survey/fetch.py); one `registry` issue per failing source, left alone while it
+# verification (pipeline/fetch.py); one `registry` issue per failing source, left alone while it
 # fails, closed when the source returns; then the demo notebook, run as a user runs it. Not part
 # of the pull-request matrix (ci.yml).
 name: Weekly fetch
@@ -25,7 +25,7 @@ jobs:
       - id: fetch
         continue-on-error: true
         shell: bash  # named, so that pipefail keeps the script's exit code past tee
-        run: uv run python survey/fetch.py | tee failures.tsv
+        run: uv run python -m pipeline.fetch | tee failures.tsv
       - name: Open and close the issues
         env:
           GH_TOKEN: ${{ github.token }}

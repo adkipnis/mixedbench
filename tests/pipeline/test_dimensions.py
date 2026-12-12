@@ -2,14 +2,14 @@
 relation, the design columns and the condition indexes, each expected value worked by hand or
 by numpy, and the condition index's range over generated tables."""
 
-import dimensions
 import numpy as np
 import pandas as pd
 import pytest
 from conftest import GENERATED, parsed, tables
-from dimensions import DIMENSION_COLUMNS, fit_alpha
 from hypothesis import given, settings
-from measure import Measurer
+from pipeline import dimensions
+from pipeline.dimensions import DIMENSION_COLUMNS, fit_alpha
+from pipeline.measure import Measurer
 
 
 def measured_dimensions(table: pd.DataFrame, cells: dict) -> pd.DataFrame:

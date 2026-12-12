@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
-from schema import IDENTITY
+from pipeline.schema import IDENTITY
 
 if TYPE_CHECKING:  # only a type: measure.py imports this module
-    from measure import Measurer
+    from pipeline.measure import Measurer
 
 # =====================================================================================
 # globals

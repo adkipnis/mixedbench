@@ -10,7 +10,7 @@ from pathlib import Path
 import yaml
 from mixedbench import registry
 from mixedbench.datasets import Source
-from schema import TIERS
+from pipeline.schema import TIERS
 
 Key = tuple[str, str]  # (source label, object name)
 

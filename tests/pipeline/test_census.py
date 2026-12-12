@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 from mixedbench.registry.row import read_csv, split_list
-from sources import Key
+from pipeline.sources import Key
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -34,7 +34,7 @@ def same_members(duplicates: pd.DataFrame) -> set[Key]:
 
 
 def test_every_exclusion_names_a_census_object():
-    census = keys(read_csv(ROOT / 'survey' / 'candidates.csv'))
+    census = keys(read_csv(ROOT / 'registry' / 'candidates.csv'))
     excluded = keys(read_csv(ROOT / 'registry' / 'excluded.csv'))
     assert sorted(excluded - census) == []
 
@@ -42,9 +42,9 @@ def test_every_exclusion_names_a_census_object():
 def test_every_census_object_a_reader_should_see_is_filed():
     """An object a source's cap left out is never read; every other one is a registry row, an
     exclusion, or a confirmed duplicate of either."""
-    candidates = read_csv(ROOT / 'survey' / 'candidates.csv')
+    candidates = read_csv(ROOT / 'registry' / 'candidates.csv')
     read = keys(candidates[candidates['capped'] != 'yes'])
     filed = registry_members(read_csv(ROOT / 'registry' / 'registry.csv'))
     filed |= keys(read_csv(ROOT / 'registry' / 'excluded.csv'))
-    filed |= same_members(read_csv(ROOT / 'survey' / 'duplicates.csv'))
+    filed |= same_members(read_csv(ROOT / 'registry' / 'duplicates.csv'))
     assert sorted(read - filed) == []

@@ -111,10 +111,10 @@ line-length = 100
 quote-style = "single"
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "suite/tests"]
-# pytest's defaults kept; survey tests run by hand (`uv run pytest survey/tests`);
-# registry/cache holds fetched repositories with tests of their own
-norecursedirs = [".*", "build", "dist", "venv", "*.egg", "survey", "cache"]
+testpaths = ["tests"]
+pythonpath = ["."]  # the tests import the pipeline's steps as `pipeline.<module>`
+# pytest's defaults kept; registry/cache holds fetched repositories with tests of their own
+norecursedirs = [".*", "build", "dist", "venv", "*.egg", "cache"]
 addopts = "-m 'not network and not brms and not lme4' --import-mode=importlib"
 markers = [
     "network: fetches a source over the network; runs only in the CI fetch matrix",

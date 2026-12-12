@@ -8,7 +8,6 @@ The scratch registry is a `registry.csv` written in the package's dialect and re
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -16,10 +15,7 @@ import pandas as pd
 from mixedbench import registry
 from mixedbench.contract import contract_hash, load
 from mixedbench.registry.row import COLUMNS, Row, join_list, read_csv, write_csv
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # the suite's scripts
-
-from admit import Admission
+from pipeline.admit import Admission
 
 CELLS = {column: '' for column in COLUMNS} | {
     'source': 'fixture', 'tier': 'R', 'reader': 'pandas', 'license': 'MIT', 'model_index': '1',

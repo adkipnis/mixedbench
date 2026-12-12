@@ -3,12 +3,12 @@ of it (#168)."""
 
 import string
 
-import copies
 import numpy as np
 import pandas as pd
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from pipeline import copies
 
 A = ('first', 'table')
 B = ('second', 'table')

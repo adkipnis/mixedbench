@@ -17,8 +17,8 @@ a registry row and its loaded table                    Fitter.run
 
 Run from the repo root:
 
-    uv run python survey/fits.py run 17
-    uv run python survey/fits.py collect
+    uv run python -m pipeline.fits run 17
+    uv run python -m pipeline.fits collect
 """
 
 from __future__ import annotations
@@ -35,8 +35,8 @@ from mixedbench.datasets import Loader
 from mixedbench.frequentist import Fit, fit
 from mixedbench.registry.installed import Preparations
 from mixedbench.registry.row import Row, parts, write_csv
-from schema import IDENTITY
-from sources import read_frame
+from pipeline.schema import IDENTITY
+from pipeline.sources import read_frame
 
 HERE = Path(__file__).parent
 

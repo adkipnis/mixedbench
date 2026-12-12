@@ -2,14 +2,14 @@
 each expected value worked by hand or by scipy, statsmodels or numpy, and the statistics'
 ranges over generated and group-level tables."""
 
-import groups
 import numpy as np
 import pandas as pd
 from conftest import GENERATED, as_ordered, measured_column_factors, parsed, tables
-from groups import COLUMN_FACTOR_STATISTICS
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from measure import Measurer
+from pipeline import groups
+from pipeline.groups import COLUMN_FACTOR_STATISTICS
+from pipeline.measure import Measurer
 
 
 def test_one_row_per_column_and_grouping_factor(herds, rows):

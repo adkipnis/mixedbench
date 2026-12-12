@@ -3,7 +3,7 @@ cache: the link-rot detector of ADR 0003. Prints one line per failing source, it
 the error, and exits non-zero when any failed; the weekly workflow opens an issue per line.
 Run from the repo root:
 
-    uv run python survey/fetch.py
+    uv run python -m pipeline.fetch
 """
 
 from __future__ import annotations

@@ -2,13 +2,13 @@
 cells, and a full cross over generated tables."""
 
 import numpy as np
-import pairs
 import pandas as pd
 from conftest import GENERATED, parsed
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from measure import Measurer
-from pairs import FACTOR_PAIR_COLUMNS
+from pipeline import pairs
+from pipeline.measure import Measurer
+from pipeline.pairs import FACTOR_PAIR_COLUMNS
 
 
 def measured_factor_pairs(table: pd.DataFrame, cells: dict) -> pd.DataFrame:

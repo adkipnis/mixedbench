@@ -9,10 +9,10 @@ confirmed duplicates and rewrites the manifest; a merge about the flat sample le
 manifest as it is. A merge measures nothing: `measure.py` writes the measured files and the
 summary as a job of its own.
 The census tables land in `registry/`, the survey's bookkeeping tables (duplicates, dropped,
-flat verdicts and responses) in `survey/`. Several shards merge in one run, which profiles each
+flat verdicts and responses) beside them. Several shards merge in one run, which profiles each
 registry object for the duplicate flag once. Run from the repo root:
 
-    uv run python survey/merge.py survey/shards/registry_lme4.csv [survey/shards/<shard>.csv ...]
+    uv run python -m pipeline.merge shards/registry_lme4.csv [shards/<shard>.csv ...]
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ import re
 import sys
 from pathlib import Path
 
-import copies
 import pandas as pd
 from mixedbench.contract import with_composites
 from mixedbench.datasets import DataObject, Loader
@@ -36,7 +35,8 @@ from mixedbench.registry.row import (
     read_csv,
     write_csv,
 )
-from schema import (
+from pipeline import copies
+from pipeline.schema import (
     ALLOWED,
     LICENSES,
     MAX_MODELS_PER_OBJECT,
@@ -47,7 +47,7 @@ from schema import (
     TABLES,
     Table,
 )
-from sources import Key, read_frame
+from pipeline.sources import Key, read_frame
 
 # =====================================================================================
 # globals
@@ -67,7 +67,7 @@ SUPERSEDES = {
 }
 RECONCILED = ('registry', 'duplicates', 'dropped')  # merges that can change the duplicate fold
 FLAT = ('flat_verdicts', 'flat_responses')  # merges about the flat sample, never a registry row
-CENSUS = ('registry', 'excluded')  # shard tables in registry/; the others in survey/
+CENSUS = ('registry', 'excluded')  # shard tables in --registry; the others in --survey
 MANIFEST_COLUMNS = ['source', 'object', 'file', 'sha256', 'size']
 
 
@@ -596,9 +596,9 @@ class Merger:
 if __name__ == '__main__':
     # fmt: off
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('shards', type=Path, nargs='+', help='survey/shards/<table>_<label>.csv, merged in turn; a refused one stops the run')
+    parser.add_argument('shards', type=Path, nargs='+', help='shards/<table>_<label>.csv, merged in turn; a refused one stops the run')
     parser.add_argument('--registry', type=Path, default=HERE.parent / 'registry', help='folder holding sources.yaml and the census tables')
-    parser.add_argument('--survey', type=Path, default=HERE, help='folder holding the duplicates and dropped tables')
+    parser.add_argument('--survey', type=Path, default=HERE.parent / 'registry', help='folder holding the duplicates and dropped tables')
     args = parser.parse_args()
     # fmt: on
     merger = Merger(args.registry, args.survey)

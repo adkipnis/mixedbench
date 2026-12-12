@@ -8,18 +8,15 @@ from the ids, since collect finds a record by the id inside it.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import pandas as pd
 import pytest
 from mixedbench.references import CAP, LEVELS
 from mixedbench.registry.row import read_csv, write_csv
+from pipeline.drive import Driver
 
-SCRIPTS = Path(__file__).resolve().parents[1]  # the suite's scripts
-sys.path.insert(0, str(SCRIPTS))
-
-from drive import Driver
+SCRIPTS = Path(__file__).resolve().parents[2] / 'pipeline'
 
 CANDIDATES = {'zeta/a/1': 'hash-z', 'alpha/b/1': 'hash-a', 'mid/c/1': 'hash-m'}
 

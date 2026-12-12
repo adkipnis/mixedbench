@@ -5,8 +5,7 @@ column namings, so that duplicate flagging has a real pair to find, and a CRAN p
 table: region > herd nested, herd `h4` a singleton, `breed` a four-level categorical, `feed`
 herd-level, `weight` continuous, `sick` binary, `cases` out of `trials` binomial, `id` a column
 to ignore. Also the one recipe that merges a shard, the one reader of a written CSV, a url
-source `plots` serving hand-made tables, one source per kind a handoff links, and what the
-measured files' tests share: the herds
+source `plots` serving hand-made tables, and what the measured files' tests share: the herds
 table and rows, a registry row parsed as the merge parses it, the measured rows of one registry
 row by key, and the generated tables.
 """
@@ -27,32 +26,28 @@ import pyreadr
 import pytest
 import yaml
 from hypothesis import strategies as st
-
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))  # survey scripts are research code outside the package
-sys.path.insert(0, str(HERE))  # the tests import merge_shard and read_rows from here
-
-import columns
-import groups
-from columns import COLUMN_COLUMNS
-from fits import FIT_COLUMNS
-from flat import (
-    CHECKS,
+from mixedbench.datasets import Loader
+from mixedbench.registry.row import Row, read_csv, write_csv
+from pipeline import columns, groups
+from pipeline.columns import COLUMN_COLUMNS
+from pipeline.fits import FIT_COLUMNS
+from pipeline.flat import (
     FLAT_COLUMN_COLUMNS,
     FLAT_COLUMNS,
     FLAT_RESPONSE_STATISTIC_COLUMNS,
     SCREEN_COLUMNS,
 )
-from groups import COLUMN_FACTOR_COLUMNS
-from measure import Measurement, Measurer
-from merge import Merger
-from mixedbench.datasets import Loader
-from mixedbench.registry.row import Row, read_csv, write_csv
-from schema import EXCLUDED, FLAT_RESPONSES, FLAT_VERDICTS, REGISTRY
-from summarize import Summarizer
+from pipeline.groups import COLUMN_FACTOR_COLUMNS
+from pipeline.measure import Measurement, Measurer
+from pipeline.merge import Merger
+from pipeline.schema import EXCLUDED, FLAT_RESPONSES, FLAT_VERDICTS, REGISTRY
+from pipeline.summarize import AGREEMENTS, Summarizer
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # the tests import merge_shard and read_rows from here
 
 FIXTURES = HERE / 'fixtures'
-SURVEY = HERE.parent  # the scripts
+ROOT = HERE.parents[1]  # where `python -m pipeline.<step>` runs
 HERDS_URL = 'https://example.org/herds.zip'
 CATTLE_URL = 'https://example.org/cattle.zip'
 PENS_URL = 'https://cloud.r-project.org/src/contrib/pens_1.0.tar.gz'
@@ -93,36 +88,6 @@ def serve_plots(files: dict[str, str]) -> tuple[dict, Callable[[str], bytes | No
     archive = zipped_files('plots', files)
     entry = {'kind': 'url', 'name': PLOTS_URL, 'pin': sha(archive), 'license': 'CC0 1.0 Universal'}  # fmt: skip
     return entry, {PLOTS_URL: archive}.get
-
-
-ZEROS = '0' * 64  # the pin of a url source no test downloads
-
-
-def write_linked_sources(registry: Path, survey: Path) -> None:
-    """One source per kind a handoff links: a CRAN package, a git tree, a url archive and a url
-    download paged by label prefix, three url downloads whose host names the page, and two Tier D
-    deposits, one linked by a DOI."""
-    (registry / 'sources.yaml').write_text(
-        'seed: 0\n'
-        'tiers:\n'
-        '  R:\n'
-        "    pens: {kind: cran, pin: '1.0'}\n"
-        '  T:\n'
-        '    ros: {kind: git, name: https://github.com/avehtari/ROS-Examples, pin: abc123}\n'
-        f'    rabe_hesketh: {{kind: url, name: https://www.stata-press.com/data/mlmus4/mlmus4.zip, pin: {ZEROS}}}\n'
-        '  O:\n'
-        f'    kaggle_wine_reviews: {{kind: url, name: https://www.kaggle.com/api/v1/datasets/download/zynicide/wine-reviews, pin: {ZEROS}, file: wine-reviews.zip}}\n'
-        f'    beyondarena_musk: {{kind: url, name: https://huggingface.co/datasets/TabArena/BeyondArena/resolve/2ecfe88/musk/019d/dataset.parquet, pin: {ZEROS}, file: musk.pq}}\n'
-        f'    github_ladal: {{kind: url, name: https://raw.githubusercontent.com/SLCLADAL/SLCLADAL.github.io/cf795bc/data/mblrdata.txt, pin: {ZEROS}}}\n'
-        f'    osf_blp: {{kind: url, name: https://osf.io/download/84efq/, pin: {ZEROS}, file: blp-trials.txt.zip}}\n'
-        '  D:\n'
-        f'    arriero_2017_dryad: {{kind: url, name: https://datadryad.org/api/v2/files/51526/download, pin: {ZEROS}}}\n'
-        f'    leder_2020_osf: {{kind: url, name: https://osf.io/download/znb6c/, pin: {ZEROS}}}\n'
-    )
-    (survey / 'deposit_files.csv').write_text(
-        'label,link\n,osf.io/unlabelled\narriero_2017_dryad,10.5061/dryad.110pk\n'
-        'leder_2020_osf,osf.io/txb9c\n'
-    )
 
 
 def merge_shard(merger: Merger, shard: Path) -> Merger:
@@ -170,14 +135,14 @@ def empty_census(registry: Path) -> None:
 
 
 def empty_flat_pass(survey: Path) -> None:
-    """The repository's survey/ always holds the flat pass's screen, verdicts, responses and
+    """The repository's registry/ always holds the flat pass's screen, verdicts, responses and
     agreement files; a scratch one starts with them empty, each hand check with no table drawn."""
     write_csv(pd.DataFrame(columns=SCREEN_COLUMNS), survey / 'flat_screen.csv')
     for table in (FLAT_VERDICTS, FLAT_RESPONSES):
         write_csv(pd.DataFrame(columns=table.columns), survey / f'{table.name}.csv')
     undrawn = pd.DataFrame([{'stratum': 'all', 'tables': 0, 'stood': ''}])
-    for check in CHECKS.values():
-        write_csv(undrawn, survey / check.AGREEMENT)
+    for name in AGREEMENTS.values():
+        write_csv(undrawn, survey / name)
 
 
 def scratch_merger(registry: Path, survey: Path) -> Merger:

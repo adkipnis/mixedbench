@@ -2,10 +2,10 @@
 type gives, each expected value worked by hand or by scipy."""
 
 import pandas as pd
-import responses
 from conftest import parsed
-from measure import Measurer
-from responses import RESPONSE_COLUMNS
+from pipeline import responses
+from pipeline.measure import Measurer
+from pipeline.responses import RESPONSE_COLUMNS
 
 
 def measured_response(table: pd.DataFrame, cells: dict) -> pd.Series:

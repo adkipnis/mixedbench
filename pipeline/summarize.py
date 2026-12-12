@@ -13,21 +13,23 @@ from string import Template
 
 import pandas as pd
 import yaml
-from columns import COLUMN_STATISTICS
-from dimensions import CONDITIONS, pick_observed
-from fits import FACTOR_STATISTICS, FIT_STATISTICS, ROW_STATISTICS
-from flat import CHECKS, NOT_FLAT, HandCheck
-from groups import COLUMN_FACTOR_STATISTICS
 from mixedbench.registry.row import read_csv
-from pairs import FACTOR_PAIR_STATISTICS
-from schema import TIERS
+from pipeline.columns import COLUMN_STATISTICS
+from pipeline.dimensions import CONDITIONS, pick_observed
+from pipeline.fits import FACTOR_STATISTICS, FIT_STATISTICS, ROW_STATISTICS
+from pipeline.flat import NOT_FLAT
+from pipeline.groups import COLUMN_FACTOR_STATISTICS
+from pipeline.pairs import FACTOR_PAIR_STATISTICS
+from pipeline.schema import TIERS
 
 # =====================================================================================
 # globals
 # =====================================================================================
 HERE = Path(__file__).parent
 TEMPLATE = HERE / 'SUMMARY.template.md'
-PRACTICE = HERE / 'practice_quantiles.yaml'
+PRACTICE = HERE.parent / 'registry' / 'practice_quantiles.yaml'
+# the survey's method, kept at its tag; a link the digit-free template cannot spell
+SURVEY_METHOD = 'https://github.com/adkipnis/mixedbench/blob/survey-archive-4/survey/README.md'
 # the v1 families of the stage table (metabeta-v3's packages/glmm/docs/design/stages.md): the
 # practice column takes the maximum of their p90 (envelope rule 1), the minimum for the smallest
 # group size.
@@ -52,6 +54,12 @@ FACTOR_AXES = (
 )  # fmt: skip
 ROW_AXES = {'n_obs': 'n_obs', 'n_grouping_factors': 'n_factors', 'd_doc': 'd_doc', 'd_all': 'd_all'}  # fmt: skip
 FLAT_TABLE_AXES = ('n_obs', 'd_all', 'condition_all')  # the axes flat.csv measures once per table
+# the agreement files of the flat pass's hand checks, written at the tag survey-archive-4
+AGREEMENTS = {
+    'verdict': 'flat_agreement.csv',
+    'response': 'flat_response_agreement.csv',
+    'recheck': 'flat_response_recheck_agreement.csv',
+}
 # a response's axes, once per registry row, apart from the covariates' axes of the same statistic
 RESPONSE_AXES = {
     'response_K': 'K',
@@ -260,6 +268,7 @@ class Summarizer:
             'table_published_model': self.render_share_table(
                 self.registry['published_model'], 'published'
             ),
+            'survey_method': SURVEY_METHOD,
             'tier_d': self.tier_d(),
             'flat_corpus': self.render_flat_corpus(),
             'table_flat_column_type': self.render_share_table(
@@ -313,9 +322,9 @@ class Summarizer:
         responses = read_csv(self.survey / 'flat_responses.csv')
         not_flat = responses['evidence'].str.startswith(NOT_FLAT).sum()
         verdicts = self.counted(read_csv(self.survey / 'flat_verdicts.csv')['verdict'])
-        hand = self.read_agreement(CHECKS['verdict'])
-        check = self.read_agreement(CHECKS['response'])
-        recheck = self.read_agreement(CHECKS['recheck'])
+        hand = self.read_agreement(AGREEMENTS['verdict'])
+        check = self.read_agreement(AGREEMENTS['response'])
+        recheck = self.read_agreement(AGREEMENTS['recheck'])
         named = (self.flat['response'] != 'none').sum()
         strata = self.counted(self.flat['stratum'])
         tiers = self.counted(self.flat['tier'])
@@ -326,9 +335,9 @@ class Summarizer:
             f'{named} of the {len(self.flat)} tables name a response; the response check of {check["tables"]} tables stood at {check["stood"]}, its recheck of {recheck["tables"]} `none` tables at {recheck["stood"]}.',
         ])  # fmt: skip
 
-    def read_agreement(self, check: HandCheck) -> pd.Series:
+    def read_agreement(self, name: str) -> pd.Series:
         """A hand check's tables and the share of them that stood, over all its strata."""
-        return read_csv(self.survey / check.AGREEMENT).set_index('stratum').loc['all']
+        return read_csv(self.survey / name).set_index('stratum').loc['all']
 
     @staticmethod
     def render_axis_table(axis: str, block: dict, practice: dict) -> str:

@@ -29,7 +29,7 @@ the registry's rows
 
 Run from the repo root:
 
-    uv run python suite/admit.py
+    uv run python -m pipeline.admit
 """
 
 from __future__ import annotations

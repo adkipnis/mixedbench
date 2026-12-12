@@ -13,10 +13,10 @@ from itertools import combinations
 from typing import TYPE_CHECKING
 
 from mixedbench.contract import find_holders
-from schema import IDENTITY
+from pipeline.schema import IDENTITY
 
 if TYPE_CHECKING:  # only a type: measure.py imports this module
-    from measure import Measurer
+    from pipeline.measure import Measurer
 
 # =====================================================================================
 # globals

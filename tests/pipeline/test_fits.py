@@ -8,17 +8,17 @@ import numpy as np
 import pandas as pd
 import pytest
 from conftest import FIXTURES, merge_shard, parsed, read_rows
-from fits import (
+from mixedbench.contract import FAMILY
+from mixedbench.frequentist import Family, Fit, Term, fit
+from mixedbench.registry.installed import Preparations
+from mixedbench.registry.row import read_csv, write_csv
+from pipeline.fits import (
     FIT_COLUMNS,
     FIT_STATISTICS,
     RESPONSE_TYPES,
     Fitter,
     measure_fit,
 )
-from mixedbench.contract import FAMILY
-from mixedbench.frequentist import Family, Fit, Term, fit
-from mixedbench.registry.installed import Preparations
-from mixedbench.registry.row import read_csv, write_csv
 
 
 def intercepts(variances: dict[str, float]) -> tuple[Term, ...]:
