@@ -1,7 +1,7 @@
 # The package on three operating systems and the oldest and newest Python it supports: format
-# check, tests without network or R, then, on the newest Python only, the network tests, among
-# them the seeded 20-problem subset of the candidate list (ADR 0003). The weekly fetch is
-# weekly-fetch.yml.
+# check, tests without network or R, the slow ones apart, then, on the newest Python only, the
+# network tests, among them the seeded 20-problem subset of the candidate list (ADR 0003). The
+# weekly fetch is weekly-fetch.yml.
 name: CI
 
 # a change to the docs alone runs nothing, but the tests run the README's examples
@@ -33,5 +33,6 @@ jobs:
       - run: uv sync --all-extras
       - run: uv run ruff format --check .
       - run: uv run pytest -rs
+      - run: uv run pytest -rs -m slow
       - if: matrix.python == '3.14'  # the fetches run once per operating system
         run: uv run pytest -rs -m network

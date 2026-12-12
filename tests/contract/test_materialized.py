@@ -190,6 +190,7 @@ def perturbed_cell(table: pd.DataFrame, column: str, row: int) -> pd.DataFrame:
 MISMATCH = 'do not match their contract hash'
 
 
+@pytest.mark.slow
 @settings(max_examples=50, deadline=None)
 @given(
     column=st.sampled_from(list(PROBLEM.table.columns)),

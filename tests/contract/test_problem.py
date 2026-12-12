@@ -717,6 +717,7 @@ def test_every_group_holds_a_fifth_of_its_rows_rounded_and_at_least_one_as_test_
     assert problem.table['test'].dtype == bool
 
 
+@pytest.mark.slow
 @given(sizes=SIZES, source=SOURCES)
 def test_each_replication_ranks_the_own_rows_of_every_held_group(
     sizes: list[int], source: str
@@ -883,6 +884,7 @@ def test_a_level_present_only_in_held_rows_leaves_an_all_zero_column_in_that_fol
 Z = (np.array(X) - np.mean(X)) / np.std(X, ddof=1)  # (12,) `x` z-scored over every row
 
 
+@pytest.mark.slow
 @given(sizes=SIZES, source=SOURCES)
 def test_each_continuous_column_of_a_standardized_table_has_mean_0_and_sd_1(
     sizes: list[int], source: str

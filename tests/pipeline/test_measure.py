@@ -180,6 +180,7 @@ def test_the_collect_refuses_a_record_of_other_registry_cells(merger):
         edited.collect()
 
 
+@pytest.mark.slow
 def test_the_measure_script_writes_the_measured_files_and_the_summary(merger):
     """`measure.py run` measures one registry row, as a cluster array task, and `collect` writes
     the measured files and the summary (#98, #172, #182). It loads from the cache the merge

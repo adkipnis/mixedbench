@@ -97,6 +97,7 @@ def deparsed(columns: dict[str, list]) -> str:
     return f'drawn <- data.frame({", ".join(parts)})\n'
 
 
+@pytest.mark.slow
 @given(tables())
 @settings(max_examples=200, deadline=None)
 def test_deparsed_numeric_and_string_vectors_round_trip(tmp_path_factory, columns):

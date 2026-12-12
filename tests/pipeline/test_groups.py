@@ -4,6 +4,7 @@ ranges over generated and group-level tables."""
 
 import numpy as np
 import pandas as pd
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from pipeline import groups
@@ -147,6 +148,7 @@ def test_a_column_missing_on_every_measured_row_relates_to_no_factor(herds, rows
     assert pairs[list(COLUMN_FACTOR_STATISTICS)].isna().all().all()
 
 
+@pytest.mark.slow
 @settings(max_examples=200, deadline=None)
 @given(table=tables())
 def test_column_factor_statistics_lie_in_their_ranges(table):

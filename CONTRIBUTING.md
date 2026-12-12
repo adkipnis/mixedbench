@@ -24,7 +24,8 @@ GitHub, then clone your fork:
 git clone https://github.com/<your-username>/mixedbench
 cd mixedbench
 uv sync
-uv run pytest               # the offline tests, about ten seconds
+uv run pytest               # the offline tests, about half a minute
+uv run pytest -m slow       # the offline tests of a second or more, as CI runs them
 uv run pytest -m network    # the tests that download sources, as CI runs them
 uv run pytest -m brms       # the reference fits, with R, brms and CmdStan at their pins
 uv run pytest -m lme4       # the frequentist fits, with R and lme4 at its pin

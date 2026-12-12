@@ -196,6 +196,7 @@ def _pandas_max_abs_rho(table: pd.DataFrame) -> pd.Series:
     return partners.max().round(4)
 
 
+@pytest.mark.slow
 @settings(max_examples=300, deadline=None)
 @given(table=gappy_columns())
 def test_max_abs_rho_is_pandas_pairwise_spearman_whatever_the_gaps(table):
