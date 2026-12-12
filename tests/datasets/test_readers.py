@@ -88,8 +88,8 @@ def test_an_integer_column_with_na_reads_as_float_not_object():
 
 
 def test_an_object_pyreadr_cannot_make_a_table_has_none(package):
-    """gamlss.data's aep holds a matrix column; the object stays in the census without a
-    table rather than failing the whole source."""
+    """gamlss.data's aep holds a matrix column; the object stays in its source's list without
+    a table rather than failing the whole source."""
     tables, reader = read_cran(package, 'data/wide.rda')
     assert (tables, reader) == ({'wide': None}, 'pyreadr')
 

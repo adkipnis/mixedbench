@@ -72,7 +72,7 @@ def test_quantiles_parse_with_the_keys_metabeta_asserts() -> None:
 
 
 def test_the_installed_registry_has_the_columns_of_row_in_their_order() -> None:
-    """`Row` owns the column order; the file the survey's merge wrote must agree with it, or
+    """`Row` owns the column order; the file the merge wrote must agree with it, or
     `registry.rows()` could not type a single row."""
     rows = registry_rows()
     assert tuple(rows.columns) == COLUMNS
