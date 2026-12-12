@@ -45,7 +45,6 @@ HERE = Path(__file__).parent
 # =====================================================================================
 RESPONSE_TYPES = ('continuous', 'binary', 'count')  # the families lme4 fits by the contract's rule
 TIMEOUT = 60 * 60  # seconds per fit
-ESTIMATED = ('ok', 'singular', 'warning')  # the statuses a fit's components are written for
 ROW_STATISTICS = (
     'sigma2_fixed', 'sigma2_random', 'sigma2_residual', 'sigma2_distribution', 'sd_eta',
     'r2_marginal', 'r2_conditional',
@@ -121,7 +120,7 @@ def measure_fit(row: Row, fitted: Fit, table: pd.DataFrame) -> list[dict]:
         'family': FAMILY[row.response_type][0],
         'family_doc': row.family,
     }
-    if fitted.status not in ESTIMATED:
+    if not fitted.estimated:
         return [identity | {'factor': factor} | shared for factor in row.grouping_factors]
     residual = fitted.sigma2_residual
     shared |= {
@@ -134,14 +133,11 @@ def measure_fit(row: Row, fitted: Fit, table: pd.DataFrame) -> list[dict]:
         'r2_marginal': round(fitted.r2_marginal, 4),
         'r2_conditional': round(fitted.r2_conditional, 4),
     }
-    widths = {}
-    for term in fitted.terms:
-        widths[term.factor] = widths.get(term.factor, 0) + len(term.columns)
     fits = []
     for factor, sigma2 in fitted.variances.items():
         per_factor = {
             'factor': name_factor(factor, row, table),
-            'q': widths[factor],
+            'q': fitted.q[factor],
             'sigma2': round(sigma2, 4),
             'icc': round(fitted.icc[factor], 4),
             'icc_adjusted': round(fitted.icc_adjusted[factor], 4),
