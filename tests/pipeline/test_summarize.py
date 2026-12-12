@@ -6,7 +6,7 @@ import re
 import pandas as pd
 import pytest
 import yaml
-from conftest import FIXTURES, merge_shard, read_rows, run_measure
+from conftest import FIXTURES, read_rows, run_measure
 from mixedbench.registry.row import write_csv
 from pipeline.summarize import PRACTICE, PRACTICE_FAMILIES, TEMPLATE
 
@@ -37,7 +37,7 @@ def test_quantiles_carry_every_axis_pooled_per_tier_and_without_agridat(merger):
     """Per-factor axes count once per grouping factor (region, herd, herd), dataset axes once
     per registry row; the shares, the K distribution over the documented models' categoricals
     and the implied column counts of a 9- and a 14-term model follow (#18)."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
     quantiles = yaml.safe_load((merger.registry / 'quantiles.yaml').read_text())
     assert (quantiles['n_rows'], quantiles['n_objects'], quantiles['n_factor_rows']) == (2, 1, 3)
@@ -79,7 +79,7 @@ def test_quirk_statistics_follow_the_released_axes_counted_once_per_their_key(me
     skewness), a column and grouping factor, a crossed pair (the herds rows have none) and a
     registry row, so the condition numbers count two rows, not three grouping factors. The
     released keys and axes stay first (#101)."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
     quantiles = yaml.safe_load((merger.registry / 'quantiles.yaml').read_text())
     assert list(quantiles) == ['n_rows', 'n_objects', 'n_factor_rows', 'axes', 'imbalance', 'shares', 'k_distribution', 'implied_columns']  # fmt: skip
@@ -99,7 +99,7 @@ def test_quirk_statistics_follow_the_released_axes_counted_once_per_their_key(me
 def test_response_statistics_count_once_per_registry_row(merger):
     """A response's statistics take axes of their own, beside the covariates' of the same name:
     model 1's weight and model 2's share of cases, both continuous, so neither has levels."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
     axes = yaml.safe_load((merger.registry / 'quantiles.yaml').read_text())['axes']
     counts = {axis: axes[axis]['pooled']['n'] for axis in RESPONSE_AXES}
@@ -120,9 +120,9 @@ def test_factor_pairs_share_their_relation_and_the_side_of_their_superior(merger
     first = read_rows(FIXTURES / 'registry_herds.csv')[0]
     inverted = first | {'model_index': '2', 'grouping_factors': 'herd;region', 'formula': 'weight ~ breed + feed + (1 | herd) + (1 | region)'}  # fmt: skip
     crossed = first | {'model_index': '3', 'grouping_factors': 'herd;breed', 'covariates': 'feed', 'formula': 'weight ~ feed + (1 | herd) + (1 | breed)'}  # fmt: skip
-    shard = merger.survey / 'shards' / 'registry_pairs.csv'
+    shard = merger.registry / 'shards' / 'registry_pairs.csv'
     write_csv(pd.DataFrame([first, inverted, crossed]), shard)
-    merge_shard(merger, shard)
+    merger.merge(shard)
     run_measure(merger)
     quantiles = yaml.safe_load((merger.registry / 'quantiles.yaml').read_text())
     assert quantiles['shares']['pair_relation'] == {'nested': 0.667, 'crossed': 0.333}
@@ -135,7 +135,7 @@ def test_fit_statistics_count_once_per_registry_row_or_factor_and_status_is_a_sh
     """The pilot's fits.csv, which the merge leaves as it is: 20 registry rows, 17 of them fitted
     with estimates (8 gaussian, with a residual) over 21 factors; the statuses share the 20 rows."""
     (merger.registry / 'fits.csv').write_bytes((FIXTURES / 'fits.csv').read_bytes())
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
     quantiles = yaml.safe_load((merger.registry / 'quantiles.yaml').read_text())
     counts = {axis: quantiles['axes'][axis]['pooled']['n'] for axis in FIT_AXES}
@@ -161,7 +161,7 @@ def test_the_axes_both_samples_share_carry_a_flat_split_counted_once_per_its_key
     defines it (milk is ordinal, its rank correlation blank). Grouping factors, pairs and fits
     have no flat counterpart, and the flat type mix is a share of every flat column."""
     copy_flat_files(merger)
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
     quantiles = yaml.safe_load((merger.registry / 'quantiles.yaml').read_text())
     axes = quantiles['axes']
@@ -210,7 +210,7 @@ def test_summary_shows_one_pooled_table_per_measured_file(merger):
     """Each measured file's quirk statistics read as one compact table, a statistic per row and
     its pooled quantiles as columns; the condition numbers join the design columns, the pairs'
     shares their statistic (#101)."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
     summary = (merger.registry / 'SUMMARY.md').read_text()
     statistics = {
@@ -241,8 +241,8 @@ def test_summary_tables_end_with_the_practice_p90_read_from_the_practice_file(me
     """One table per axis, rows pooled, per tier and without agridat; the pooled row's last
     column is the practice survey's p90, the maximum over the v1 families (the minimum for the
     smallest group size), taken from the snapshot `practice_quantiles.yaml` at measurement time."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
-    merge_shard(merger, FIXTURES / 'excluded_cattle.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'excluded_cattle.csv')
     run_measure(merger)
     summary = (merger.registry / 'SUMMARY.md').read_text()
     assert '| K | n | min |' in summary
@@ -260,7 +260,7 @@ def test_summary_axis_tables_end_with_a_flat_row_where_the_axis_has_one(merger):
     """The flat sample's quantiles follow `without agridat` in the tables of the axes both
     samples share, with no practice value; a grouping factor's axis has no flat row."""
     copy_flat_files(merger)
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
     summary = (merger.registry / 'SUMMARY.md').read_text()
     for axis in ('n_obs', 'd_all', 'K'):
@@ -279,17 +279,17 @@ def write_flat_bookkeeping(merger) -> None:
         ('labels.csv', 'prescreened', 'no'),
     ]  # fmt: skip
     screened = pd.DataFrame(screen, columns=['object', 'stratum', 'flagged'])
-    write_csv(screened, merger.survey / 'flat_screen.csv')
+    write_csv(screened, merger.registry / 'flat_screen.csv')
     responses = [('plain.csv', 'its help page'), ('labels.csv', 'NOT FLAT: names repeat')]
-    write_csv(pd.DataFrame(responses, columns=['object', 'evidence']), merger.survey / 'flat_responses.csv')  # fmt: skip
+    write_csv(pd.DataFrame(responses, columns=['object', 'evidence']), merger.registry / 'flat_responses.csv')  # fmt: skip
     verdicts = [('sparse.csv', 'flat'), ('stored.csv', 'wide'), ('folded.csv', 'wide')]
-    write_csv(pd.DataFrame(verdicts, columns=['object', 'verdict']), merger.survey / 'flat_verdicts.csv')  # fmt: skip
+    write_csv(pd.DataFrame(verdicts, columns=['object', 'verdict']), merger.registry / 'flat_verdicts.csv')  # fmt: skip
     agreement = pd.DataFrame([('all', '10', '0.9')], columns=['stratum', 'tables', 'stood'])
-    write_csv(agreement, merger.survey / 'flat_agreement.csv')
+    write_csv(agreement, merger.registry / 'flat_agreement.csv')
     responses = pd.DataFrame([('all', '5', '0.6')], columns=['stratum', 'tables', 'stood'])
-    write_csv(responses, merger.survey / 'flat_response_agreement.csv')
+    write_csv(responses, merger.registry / 'flat_response_agreement.csv')
     recheck = pd.DataFrame([('all', '4', '0.75')], columns=['stratum', 'tables', 'stood'])
-    write_csv(recheck, merger.survey / 'flat_response_recheck_agreement.csv')
+    write_csv(recheck, merger.registry / 'flat_response_recheck_agreement.csv')
 
 
 def test_summary_closes_with_the_flat_samples_corpus_type_mix_and_statistics(merger):
@@ -299,7 +299,7 @@ def test_summary_closes_with_the_flat_samples_corpus_type_mix_and_statistics(mer
     row."""
     copy_flat_files(merger)
     write_flat_bookkeeping(merger)
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
     section = (merger.registry / 'SUMMARY.md').read_text().split('## Flat sample\n', 1)[1]
     assert (

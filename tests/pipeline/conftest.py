@@ -1,13 +1,12 @@
-"""A scratch survey root: `sources.yaml` pins two url sources served from memory by an injected
+"""A scratch registry: `sources.yaml` pins two url sources served from memory by an injected
 fetch, `herds` (Tier D) and `cattle` (Tier R), the same hand-made grouped table under two
 column namings, so that duplicate flagging has a real pair to find, and a CRAN package `pens`
 (Tier R) holding the herds table as `herds.rds`, whose DESCRIPTION states its license. The
 table: region > herd nested, herd `h4` a singleton, `breed` a four-level categorical, `feed`
 herd-level, `weight` continuous, `sick` binary, `cases` out of `trials` binomial, `id` a column
-to ignore. Also the one recipe that merges a shard, the one reader of a written CSV, a url
-source `plots` serving hand-made tables, and what the measured files' tests share: the herds
-table and rows, a registry row parsed as the merge parses it, the measured rows of one registry
-row by key, and the generated tables.
+to ignore. Also the one reader of a written CSV, a url source `plots` serving hand-made tables,
+and what the measured files' tests share: the herds table and rows, a registry row parsed as
+the merge parses it, the measured rows of one registry row by key, and the generated tables.
 """
 
 import hashlib
@@ -90,18 +89,6 @@ def serve_plots(files: dict[str, str]) -> tuple[dict, Callable[[str], bytes | No
     return entry, {PLOTS_URL: archive}.get
 
 
-def merge_shard(merger: Merger, shard: Path) -> Merger:
-    """The steps of `merge.py`'s `__main__`, in its order."""
-    merger.load(shard)
-    merger.validate()
-    merger.upsert()
-    merger.supersede()
-    merger.reconcile()
-    merger.write_manifest()
-    merger.report()
-    return merger
-
-
 # the files `measure.py` writes: the five measured files and the summary
 MEASURED = (
     'dimensions.csv', 'columns.csv', 'column_factors.csv', 'factor_pairs.csv', 'responses.csv',
@@ -112,40 +99,34 @@ MEASURED = (
 def run_measure(merger: Merger) -> None:
     """The steps of `measure.py`'s `__main__`, a run per row and the collect, over the merger's
     registry."""
-    measurement = Measurement(merger.registry, merger.loader, merger.survey / 'measure')
+    measurement = Measurement(merger.registry, merger.loader, merger.registry / 'measure')
     for index in range(len(measurement.rows)):
         measurement.run(index)
     measurement.collect()
-    Summarizer(merger.registry, merger.survey).flush()
+    Summarizer(merger.registry, merger.registry).flush()
 
 
 def read_rows(path: Path) -> list[dict]:
     return read_csv(path).to_dict('records')
 
 
-def empty_census(registry: Path) -> None:
-    """The repository's registry/ always holds both census files, fits.csv and the two flat
-    files, which no merge writes; a scratch one starts with them empty."""
-    for table in (REGISTRY, EXCLUDED):
-        write_csv(pd.DataFrame(columns=table.columns), registry / f'{table.name}.csv')
-    write_csv(pd.DataFrame(columns=FIT_COLUMNS), registry / 'fits.csv')
-    write_csv(pd.DataFrame(columns=FLAT_COLUMNS), registry / 'flat.csv')
-    write_csv(pd.DataFrame(columns=FLAT_COLUMN_COLUMNS), registry / 'flat_columns.csv')
-    write_csv(pd.DataFrame(columns=FLAT_RESPONSE_STATISTIC_COLUMNS), registry / 'flat_response_statistics.csv')  # fmt: skip
-
-
-def empty_flat_pass(survey: Path) -> None:
-    """The repository's registry/ always holds the flat pass's screen, verdicts, responses and
-    agreement files; a scratch one starts with them empty, each hand check with no table drawn."""
-    write_csv(pd.DataFrame(columns=SCREEN_COLUMNS), survey / 'flat_screen.csv')
-    for table in (FLAT_VERDICTS, FLAT_RESPONSES):
-        write_csv(pd.DataFrame(columns=table.columns), survey / f'{table.name}.csv')
+def empty_registry(dir: Path) -> None:
+    """The repository's registry/ always holds the files no merge writes: registry.csv and
+    excluded.csv before the first merge, fits.csv, the flat sample's files and its hand checks.
+    A scratch one starts with them empty, each hand check with no table drawn."""
+    for table in (REGISTRY, EXCLUDED, FLAT_VERDICTS, FLAT_RESPONSES):
+        write_csv(pd.DataFrame(columns=table.columns), dir / f'{table.name}.csv')
+    write_csv(pd.DataFrame(columns=FIT_COLUMNS), dir / 'fits.csv')
+    write_csv(pd.DataFrame(columns=FLAT_COLUMNS), dir / 'flat.csv')
+    write_csv(pd.DataFrame(columns=FLAT_COLUMN_COLUMNS), dir / 'flat_columns.csv')
+    write_csv(pd.DataFrame(columns=FLAT_RESPONSE_STATISTIC_COLUMNS), dir / 'flat_response_statistics.csv')  # fmt: skip
+    write_csv(pd.DataFrame(columns=SCREEN_COLUMNS), dir / 'flat_screen.csv')
     undrawn = pd.DataFrame([{'stratum': 'all', 'tables': 0, 'stood': ''}])
     for name in AGREEMENTS.values():
-        write_csv(undrawn, survey / name)
+        write_csv(undrawn, dir / name)
 
 
-def scratch_merger(registry: Path, survey: Path) -> Merger:
+def scratch_merger(registry: Path) -> Merger:
     """A merger over a scratch registry whose loader fetches the two zips from memory."""
     herds_text = (FIXTURES / 'herds.csv').read_text()
     cattle_text = RENAMED + herds_text[herds_text.index('\n') :]
@@ -177,26 +158,14 @@ def scratch_merger(registry: Path, survey: Path) -> Merger:
     }
     registry.mkdir(exist_ok=True)
     (registry / 'sources.yaml').write_text(yaml.safe_dump(sources, sort_keys=False))
-    empty_census(registry)
-    (survey / 'shards').mkdir(parents=True)
-    empty_flat_pass(survey)
-
-    def serve(url: str) -> bytes | None:
-        return archives.get(url)
-
-    return Merger(registry, survey, loader=Loader(registry / 'cache', fetch=serve))
+    empty_registry(registry)
+    (registry / 'shards').mkdir()
+    return Merger(registry, loader=Loader(registry / 'cache', fetch=archives.get))
 
 
 @pytest.fixture
 def merger(tmp_path: Path) -> Merger:
-    """One scratch folder serving as both the registry and the survey."""
-    return scratch_merger(tmp_path, tmp_path)
-
-
-@pytest.fixture
-def split_merger(tmp_path: Path) -> Merger:
-    """The repository's layout: the registry and the survey in two folders."""
-    return scratch_merger(tmp_path / 'registry', tmp_path / 'survey')
+    return scratch_merger(tmp_path)
 
 
 CATEGORICAL = ('region', 'herd', 'breed', 'feed')

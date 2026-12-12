@@ -40,8 +40,8 @@ SURVEY = [
 @pytest.fixture
 def flat(tmp_path: Path) -> FlatPass:
     """A flat pass over the scratch registry and survey of the merge's tests."""
-    merger = scratch_merger(tmp_path / 'registry', tmp_path / 'survey')
-    return FlatPass(merger.registry, merger.survey, loader=merger.loader)
+    merger = scratch_merger(tmp_path)
+    return FlatPass(merger.registry, merger.registry, loader=merger.loader)
 
 
 def write_survey(flat: FlatPass, survey: list[tuple[str, str, str, str, str]]) -> None:
@@ -208,13 +208,13 @@ def plots_pass(tmp_path: Path, files: dict[str, str]) -> FlatPass:
     """A flat pass over the scratch registry and survey with one more url source, `plots`
     (Tier O), serving `files` from memory: every table the scratch sources pin has a repeated
     column named like an id, so none would pass the screen unflagged."""
-    merger = scratch_merger(tmp_path / 'registry', tmp_path / 'survey')
+    merger = scratch_merger(tmp_path)
     entry, fetch = serve_plots(files)
     sources = yaml.safe_load((merger.registry / 'sources.yaml').read_text())
     sources['tiers']['O'] = {'plots': entry}
     (merger.registry / 'sources.yaml').write_text(yaml.safe_dump(sources, sort_keys=False))
     loader = Loader(merger.registry / 'cache', fetch=fetch)
-    return FlatPass(merger.registry, merger.survey, loader=loader)
+    return FlatPass(merger.registry, merger.registry, loader=loader)
 
 
 def test_the_pass_refuses_naming_every_flagged_table_without_a_verdict(plots):

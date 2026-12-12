@@ -1,16 +1,25 @@
-"""Merge agent-written shards, one after another, into the dimension survey's canonical CSVs.
+"""merge.py merges agent-written shards into the registry's files, one after another.
 
-A shard is `shards/<table>_<label>.csv` with exactly the agent columns of its table
-(schema.py). The script loads every named object through the package's dataset loader,
-validates the shard against the table it returns, refuses a failing shard printing the
-offending rows, and otherwise upserts on the table's row key, so merging the same shard twice
-changes nothing and a corrected shard replaces its earlier rows. Every merge then folds
-confirmed duplicates and rewrites the manifest; a merge about the flat sample leaves the
-manifest as it is. A merge measures nothing: `measure.py` writes the measured files and the
-summary as a job of its own.
-The census tables land in `registry/`, the survey's bookkeeping tables (duplicates, dropped,
-flat verdicts and responses) beside them. Several shards merge in one run, which profiles each
-registry object for the duplicate flag once. Run from the repo root:
+A shard is `shards/<table>_<label>.csv` with exactly the agent columns of its table (schema.py).
+`Merger.merge` refuses a shard that the schema or the loaded tables contradict, printing the
+offending rows, and otherwise upserts it on the table's row key, so a shard merged twice changes
+nothing and a corrected shard replaces its earlier rows. A registry, duplicates or dropped shard
+can change registry.csv, so its merge also folds the confirmed duplicates, flags new candidates
+and rewrites the manifest. One run merges several shards and profiles each registry object for
+the duplicate flag once. A merge measures nothing.
+
+pipeline:
+---------
+a shard
+-> its rows by line                                       Merger.load
+-> refused, or checked against the schema and the tables  Merger.validate
+-> upserted, the script columns filled                    Merger.upsert
+-> its objects out of the files it wins over              Merger.supersede
+-> the duplicates folded, new candidates flagged          Merger.reconcile
+-> each registry object's file, digest and size           Merger.write_manifest
+-> the counts printed                                     Merger.report
+
+Run from the repo root:
 
     uv run python -m pipeline.merge shards/registry_lme4.csv [shards/<shard>.csv ...]
 """
@@ -55,7 +64,8 @@ from pipeline.frame import Key, read_frame
 HERE = Path(__file__).parent
 # An object is in the registry or in the exclusions, never both: the second shard is refused.
 RIVALS = {'registry': 'excluded', 'excluded': 'registry'}
-ON_CENSUS = ('dropped', 'flat_verdicts', 'flat_responses')  # about an object the census holds
+# the shards about an object registry.csv or excluded.csv holds
+ON_FILED = ('dropped', 'flat_verdicts', 'flat_responses')
 # A dropped object leaves both files; re-filing it leaves dropped.csv. The later merge wins.
 SUPERSEDES = {
     'registry': ('dropped',),
@@ -65,9 +75,8 @@ SUPERSEDES = {
     'flat_verdicts': (),
     'flat_responses': (),
 }
-RECONCILED = ('registry', 'duplicates', 'dropped')  # merges that can change the duplicate fold
-FLAT = ('flat_verdicts', 'flat_responses')  # merges about the flat sample, never a registry row
-CENSUS = ('registry', 'excluded')  # shard tables in --registry; the others in --survey
+# the merges that can change registry.csv, so its duplicate fold and its manifest
+REGISTRY_MERGES = ('registry', 'duplicates', 'dropped')
 MANIFEST_COLUMNS = ['source', 'object', 'file', 'sha256', 'size']
 
 
@@ -86,13 +95,23 @@ class ShardRefused(Exception):
 # -> report
 # =====================================================================================
 class Merger:
-    def __init__(self, registry: Path, survey: Path, loader: Loader | None = None) -> None:
-        self.registry, self.survey = Path(registry), Path(survey)
+    def __init__(self, registry: Path, loader: Loader | None = None) -> None:
+        self.registry = Path(registry)
         self.loader = loader or Loader(self.registry / 'cache')
         self.frame = read_frame(self.registry)
         # each registry object's profile for the flag, computed once over the merges this
         # merger runs: a pinned table never changes, and a large one takes minutes
         self.profiles: dict[Key, copies.Profile] = {}
+
+    def merge(self, shard: Path) -> None:
+        """Merges one shard, or raises `ShardRefused` before writing anything."""
+        self.load(shard)
+        self.validate()
+        self.upsert()
+        self.supersede()
+        self.reconcile()
+        self.write_manifest()
+        self.report()
 
     # ---------------------------------------------------------------------------------
     # load
@@ -129,10 +148,10 @@ class Merger:
             problems += self.license_problems()
         if self.table.name in RIVALS:
             problems += self.rival_problems()
-        if self.table.name in ON_CENSUS:
+        if self.table.name in ON_FILED:
             problems += self.unknown_objects()
         self.refuse(problems)
-        if self.table.name == 'flat_responses':  # every object loads, the census holds it
+        if self.table.name == 'flat_responses':  # every object is filed, so it loads
             self.refuse(self.flat_response_problems())
 
     @staticmethod
@@ -230,7 +249,8 @@ class Merger:
         )
 
     def unknown_objects(self) -> list[dict]:
-        """An object is dropped or given a verdict only where the census holds it."""
+        """An object is dropped or given a verdict only where registry.csv or excluded.csv holds
+        it."""
         known = self.objects_in(TABLES['registry']) | self.objects_in(TABLES['excluded'])
         unknown = ~self.keys_of(self.shard).isin(known)
         return self.flag(unknown, 'object', 'not in registry.csv or excluded.csv')
@@ -263,14 +283,13 @@ class Merger:
     def canonical(self, table: Table) -> pd.DataFrame:
         """The table's file in its current columns: a file of an older shape gains the new
         columns empty (#7)."""
-        path = self.file(table.name)
+        path = self.find_file(table.name)
         if not path.exists():
             return pd.DataFrame(columns=table.columns)
         return read_csv(path).reindex(columns=table.columns, fill_value='')
 
-    def file(self, name: str) -> Path:
-        dir = self.registry if name in CENSUS else self.survey
-        return dir / f'{name}.csv'
+    def find_file(self, name: str) -> Path:
+        return self.registry / f'{name}.csv'
 
     def flag(self, mask: pd.Series, column: str, text: str) -> list[dict]:
         return [self.problem(line, column, text) for line in self.shard.index[mask]]
@@ -406,14 +425,13 @@ class Merger:
             problems += self.trials_problems(line, table, response, trials)
         return problems
 
-    @staticmethod
-    def response_complaint(kind: str, values: pd.Series) -> str | None:
+    def response_complaint(self, kind: str, values: pd.Series) -> str | None:
         """What the response column fails to show of its declared type; None when it fits."""
         if kind == 'continuous' and not pd.api.types.is_numeric_dtype(values):
             return 'is not numeric'
         if kind == 'binary' and values.nunique() != 2:
             return 'does not have two distinct values'
-        if kind in ('count', 'binomial') and not Merger.is_count(values):
+        if kind in ('count', 'binomial') and not self.is_count(values):
             return 'is not integer-valued'
         if kind == 'ordinal' and values.nunique() < MIN_ORDINAL_LEVELS:
             return f'has fewer than {MIN_ORDINAL_LEVELS} levels'
@@ -450,7 +468,7 @@ class Merger:
         old = self.canonical(self.table)
         shard = self.shard
         if self.table.name == 'dropped':
-            shard = shard[self.in_census()]
+            shard = shard[self.mark_enumerated()]
         new = shard.reindex(columns=self.table.columns).reset_index(drop=True)
         key = list(self.table.key)
         # groups in order of first appearance: a replaced key keeps its place
@@ -460,7 +478,7 @@ class Merger:
         self.replaced = len(old) + len(new) - len(merged)
         self.added = len(new) - self.replaced
         self.merged = merged.reset_index(drop=True)
-        write_csv(self.merged, self.file(self.table.name))
+        write_csv(self.merged, self.find_file(self.table.name))
 
     def fill_script_columns(self) -> None:
         if 'tier' in self.table.script_columns:
@@ -470,7 +488,7 @@ class Merger:
         if 'sources' in self.table.script_columns:
             self.shard['sources'] = self.shard['source'] + ':' + self.shard['object']
 
-    def in_census(self) -> pd.Series:
+    def mark_enumerated(self) -> pd.Series:
         """A dropped object the loader no longer enumerates can never be re-filed, so its key
         leaves every file instead of waiting in dropped.csv (#14)."""
         present = [o in self.objects(s) for s, o in self.keys_of(self.shard)]
@@ -488,7 +506,7 @@ class Merger:
         """The shard's objects leave the files this merge wins over."""
         objects = set(self.keys_of(self.shard)) if 'source' in self.shard else set()
         for name in SUPERSEDES[self.table.name]:
-            path = self.file(name)
+            path = self.find_file(name)
             if not path.exists():
                 continue
             rows = read_csv(path)
@@ -500,16 +518,16 @@ class Merger:
     def reconcile(self) -> None:
         """Only a merge that changes the registry or the verdicts can change the fold."""
         self.flagged = 0
-        if self.table.name not in RECONCILED:
+        if self.table.name not in REGISTRY_MERGES:
             return
         registry = self.canonical(TABLES['registry'])
         duplicates = self.canonical(TABLES['duplicates'])
         registry = self.fold(registry, self.same_groups(duplicates))
         flagged = self.flag_candidates(registry, duplicates)
-        write_csv(registry, self.file('registry'))
+        write_csv(registry, self.find_file('registry'))
         if len(duplicates) + len(flagged) > 0:
             duplicates = pd.concat([duplicates, pd.DataFrame(flagged)]).reset_index(drop=True)
-            write_csv(duplicates, self.file('duplicates'))
+            write_csv(duplicates, self.find_file('duplicates'))
         self.flagged = len(flagged)
 
     @staticmethod
@@ -568,18 +586,19 @@ class Merger:
     # ---------------------------------------------------------------------------------
     def write_manifest(self) -> None:
         """The file each registry object loads from, with its digest and size (#4).
-        A flat verdict or response changes no registry row, so its merge leaves the manifest."""
-        if self.table.name in FLAT:
+        A merge that changes no registry row leaves the manifest, which reads every file."""
+        if self.table.name not in REGISTRY_MERGES:
             return
         registry = self.canonical(TABLES['registry'])
         rows = []
         for label, name in registry[['source', 'object']].drop_duplicates().itertuples(index=False):  # fmt: skip
             file = self.objects(label)[name].file
-            data = (self.loader.tree(self.frame.sources[label]) / file).read_bytes()
-            sha256 = hashlib.sha256(data).hexdigest()
-            rows.append({'source': label, 'object': name, 'file': file, 'sha256': sha256, 'size': len(data)})  # fmt: skip
+            path = self.loader.tree(self.frame.sources[label]) / file
+            with path.open('rb') as data:  # in chunks: a file reaches gigabytes
+                sha256 = hashlib.file_digest(data, 'sha256').hexdigest()
+            rows.append({'source': label, 'object': name, 'file': file, 'sha256': sha256, 'size': path.stat().st_size})  # fmt: skip
         manifest = pd.DataFrame(rows, columns=MANIFEST_COLUMNS)
-        write_csv(manifest, self.registry / 'manifest.csv')
+        write_csv(manifest, self.find_file('manifest'))
 
     # ---------------------------------------------------------------------------------
     # report
@@ -597,19 +616,12 @@ if __name__ == '__main__':
     # fmt: off
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('shards', type=Path, nargs='+', help='shards/<table>_<label>.csv, merged in turn; a refused one stops the run')
-    parser.add_argument('--registry', type=Path, default=HERE.parent / 'registry', help='folder holding sources.yaml and the census tables')
-    parser.add_argument('--survey', type=Path, default=HERE.parent / 'registry', help='folder holding the duplicates and dropped tables')
+    parser.add_argument('--registry', type=Path, default=HERE.parent / 'registry', help='directory holding sources.yaml and the files a merge writes')
     args = parser.parse_args()
     # fmt: on
-    merger = Merger(args.registry, args.survey)
+    merger = Merger(args.registry)
     for shard in args.shards:
-        merger.load(shard)
         try:
-            merger.validate()
+            merger.merge(shard)
         except ShardRefused as e:
             sys.exit(str(e))
-        merger.upsert()
-        merger.supersede()
-        merger.reconcile()
-        merger.write_manifest()
-        merger.report()

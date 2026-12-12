@@ -13,7 +13,6 @@ from conftest import (
     ROOT,
     as_ordered,
     measured_column_factors,
-    merge_shard,
     parsed,
     read_rows,
     run_measure,
@@ -66,7 +65,7 @@ def test_the_measure_pass_writes_a_dimension_row_per_factor_and_a_column_row_per
     """No measured number is typed: the measure pass loads every registry row's table and
     writes one dimension row per grouping factor and one column row per covariate column
     (#18)."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
     dimensions = read_rows(merger.registry / 'dimensions.csv')
     assert [(r['model_index'], r['factor'], r['n_groups'], r['relation']) for r in dimensions] == [
@@ -90,7 +89,7 @@ def test_the_measure_pass_writes_the_released_headers_and_a_left_out_statistic_a
     """column_factors.csv and factor_pairs.csv carry their released headers, and dimensions.csv
     the two condition numbers after d_all. The nested region and herd pair has no empty-cell
     share, written as a blank cell (#99, #100)."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
     column_factors = read_rows(merger.registry / 'column_factors.csv')
     assert list(column_factors[0]) == [
@@ -110,8 +109,8 @@ def test_the_measure_pass_writes_the_released_headers_and_a_left_out_statistic_a
 
 def merged_herds(merger) -> Measurement:
     """The pass over the scratch registry of the two herds rows."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
-    return Measurement(merger.registry, merger.loader, merger.survey / 'measure')
+    merger.merge(FIXTURES / 'registry_herds.csv')
+    return Measurement(merger.registry, merger.loader, merger.registry / 'measure')
 
 
 def test_the_collect_writes_every_rows_measurements_in_registry_order(merger):
@@ -172,7 +171,7 @@ def test_the_collect_refuses_a_record_of_other_registry_cells(merger):
     cells.loc[0, 'ignore'] = 'sick'
     write_csv(cells, merger.registry / 'registry.csv')
 
-    edited = Measurement(merger.registry, merger.loader, merger.survey / 'measure')
+    edited = Measurement(merger.registry, merger.loader, merger.registry / 'measure')
 
     with pytest.raises(ValueError, match='herds/herds.csv/1.*ignore'):
         edited.collect()
@@ -182,12 +181,12 @@ def test_the_measure_script_writes_the_measured_files_and_the_summary(merger):
     """`measure.py run` measures one registry row, as a cluster array task, and `collect` writes
     the measured files and the summary (#98, #172, #182). It loads from the cache the merge
     filled, so the run is offline."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
     measured = {name: (merger.registry / name).read_bytes() for name in MEASURED}
     for name in MEASURED:
         (merger.registry / name).unlink()
-    folders = ['--registry', merger.registry, '--survey', merger.survey, '--dir', merger.survey / 'measure']  # fmt: skip
+    folders = ['--registry', merger.registry, '--survey', merger.registry, '--dir', merger.registry / 'measure']  # fmt: skip
     for command in (['run', '0'], ['run', '1'], ['collect']):
         subprocess.run(
             [sys.executable, '-m', 'pipeline.measure', *command, *folders], cwd=ROOT, check=True

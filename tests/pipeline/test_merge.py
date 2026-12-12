@@ -13,8 +13,7 @@ from conftest import (
     FIXTURES,
     MEASURED,
     ROOT,
-    empty_census,
-    merge_shard,
+    empty_registry,
     read_rows,
     run_measure,
     scratch_merger,
@@ -27,13 +26,11 @@ from pipeline import copies
 from pipeline.merge import Merger, ShardRefused
 from pipeline.schema import TIERS
 
-RENAMED_TYPES = 'area=categorical;farm=categorical;type=categorical;diet=categorical'
-
 
 def test_passing_registry_shard_merges_with_tier_and_reader_filled_in(merger):
     """The whole contract on one good shard: two documented models of the herds table land in
     registry.csv with the script columns the agent never types."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     rows = read_rows(merger.registry / 'registry.csv')
     assert [(r['source'], r['object'], r['model_index']) for r in rows] == [
         ('herds', 'herds.csv', '1'),
@@ -89,12 +86,12 @@ SCORES_ROW = BDI_ROW | {
 def wide_merger(tmp_path: Path) -> Merger:
     """The scratch merger with one more url source, `plots` (Tier O), serving the wide table
     and the table with a missing code."""
-    merger = scratch_merger(tmp_path, tmp_path)
+    merger = scratch_merger(tmp_path)
     entry, fetch = serve_plots({'bdi.csv': BDI, 'scores.csv': SCORES})
     sources = yaml.safe_load((merger.registry / 'sources.yaml').read_text())
     sources['tiers']['O'] = {'plots': entry}
     (merger.registry / 'sources.yaml').write_text(yaml.safe_dump(sources, sort_keys=False))
-    return Merger(merger.registry, merger.survey, loader=Loader(merger.registry / 'cache', fetch=fetch))  # fmt: skip
+    return Merger(merger.registry, loader=Loader(merger.registry / 'cache', fetch=fetch))  # fmt: skip
 
 
 def test_a_stacked_row_is_checked_on_its_long_form_and_merges_with_its_stack(tmp_path):
@@ -102,7 +99,7 @@ def test_a_stacked_row_is_checked_on_its_long_form_and_merges_with_its_stack(tmp
     unit `subject` and the occasion `time` exist only once the stack is applied, and the row
     lands with its stack cell as written."""
     merger = wide_merger(tmp_path)
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'registry_bdi.csv', [BDI_ROW]))
+    merger.merge(write_shard(merger.registry / 'shards' / 'registry_bdi.csv', [BDI_ROW]))
     [merged] = read_rows(merger.registry / 'registry.csv')
     assert (merged['object'], merged['stack']) == ('bdi.csv', STACK)
 
@@ -131,7 +128,9 @@ def test_a_stack_the_wide_table_contradicts_is_refused(tmp_path, stack, problem)
     measure must not be named as a column outside the stack, since the stack would write it
     twice. An existing unit column names each wide row once, as R's `reshape` requires."""
     merger = wide_merger(tmp_path)
-    shard = write_shard(merger.survey / 'shards' / 'registry_bad.csv', [BDI_ROW | {'stack': stack}])
+    shard = write_shard(
+        merger.registry / 'shards' / 'registry_bad.csv', [BDI_ROW | {'stack': stack}]
+    )
     problems = refusal(merger, shard)
     assert problems[['line', 'column', 'problem']].values.tolist() == [[2, 'stack', problem]]
 
@@ -142,14 +141,14 @@ def test_rows_of_one_object_that_disagree_on_the_stack_are_refused(tmp_path):
     merger = wide_merger(tmp_path)
     other = STACK.replace('idvar=subject', 'idvar=person')
     second = BDI_ROW | {'model_index': '2', 'stack': other}
-    shard = write_shard(merger.survey / 'shards' / 'registry_two.csv', [BDI_ROW, second])
+    shard = write_shard(merger.registry / 'shards' / 'registry_two.csv', [BDI_ROW, second])
     problems = refusal(merger, shard)
     assert problems[['line', 'column', 'problem']].values.tolist() == [
         [2, 'stack', 'the rows of the object disagree'],
         [3, 'stack', 'the rows of the object disagree'],
     ]
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'registry_one.csv', [BDI_ROW]))
-    problems = refusal(merger, write_shard(merger.survey / 'shards' / 'registry_second.csv', [second]))  # fmt: skip
+    merger.merge(write_shard(merger.registry / 'shards' / 'registry_one.csv', [BDI_ROW]))
+    problems = refusal(merger, write_shard(merger.registry / 'shards' / 'registry_second.csv', [second]))  # fmt: skip
     assert problems[['line', 'column', 'problem']].values.tolist() == [[2, 'stack', 'the rows of the object disagree']]  # fmt: skip
 
 
@@ -158,7 +157,7 @@ def test_a_row_is_checked_on_its_table_without_the_missing_codes_and_merges_with
     as numbers only once `?` reads as missing, so the response is checked on that table, and
     the row lands with its cell as written."""
     merger = wide_merger(tmp_path)
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'registry_scores.csv', [SCORES_ROW]))
+    merger.merge(write_shard(merger.registry / 'shards' / 'registry_scores.csv', [SCORES_ROW]))
     [merged] = read_rows(merger.registry / 'registry.csv')
     assert (merged['object'], merged['missing']) == ('scores.csv', 'score=?')
 
@@ -175,7 +174,7 @@ def test_a_missing_code_the_table_contradicts_is_refused(tmp_path, missing, prob
     value is a typo, or a code the pinned file does not write."""
     merger = wide_merger(tmp_path)
     row = SCORES_ROW | {'missing': missing}
-    shard = write_shard(merger.survey / 'shards' / 'registry_bad.csv', [row])
+    shard = write_shard(merger.registry / 'shards' / 'registry_bad.csv', [row])
     problems = refusal(merger, shard)
     assert problems[['line', 'column', 'problem']].values.tolist() == [[2, 'missing', problem]]
 
@@ -185,14 +184,14 @@ def test_a_cran_sources_license_is_read_from_its_description(merger):
     DESCRIPTION through the loader and normalizes it (ADR 0003)."""
     rows = read_rows(FIXTURES / 'registry_herds.csv')
     rows[0] |= {'source': 'pens', 'object': 'herds'}
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'registry_pens.csv', rows[:1]))
+    merger.merge(write_shard(merger.registry / 'shards' / 'registry_pens.csv', rows[:1]))
     merged = read_rows(merger.registry / 'registry.csv')
     assert [(r['source'], r['license']) for r in merged] == [('pens', 'GPL-2.0-or-later')]
 
 
 def refusal(merger: Merger, shard: Path) -> pd.DataFrame:
     with pytest.raises(ShardRefused) as info:
-        merge_shard(merger, shard)
+        merger.merge(shard)
     return info.value.problems
 
 
@@ -233,7 +232,7 @@ def test_a_reading_the_table_contradicts_is_refused_with_the_row_named(
     offending row are printed, and nothing is written."""
     rows = read_rows(FIXTURES / 'registry_herds.csv')
     rows[0] |= edit
-    shard = write_shard(merger.survey / 'shards' / 'registry_bad.csv', rows)
+    shard = write_shard(merger.registry / 'shards' / 'registry_bad.csv', rows)
     problems = refusal(merger, shard)
     assert list(problems['line']) == [2]
     assert problems.iloc[0]['key'].startswith('herds herds.csv')
@@ -247,7 +246,7 @@ def test_slope_terms_on_a_covariate_over_a_grouping_factor_merge(merger):
     the row's own covariates and factors pass and land as written."""
     rows = read_rows(FIXTURES / 'registry_herds.csv')
     rows[0] |= {'random_slopes': 'breed|herd;feed||region'}
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'registry_slopes.csv', rows))
+    merger.merge(write_shard(merger.registry / 'shards' / 'registry_slopes.csv', rows))
     merged = read_rows(merger.registry / 'registry.csv')
     assert [r['random_slopes'] for r in merged] == ['breed|herd;feed||region', '']
 
@@ -258,7 +257,7 @@ def test_a_shard_with_another_header_is_refused_naming_each_column(merger):
     rows = read_rows(FIXTURES / 'registry_herds.csv')
     for row in rows:
         row['domains'] = row.pop('domain')
-    problems = refusal(merger, write_shard(merger.survey / 'shards' / 'registry_typo.csv', rows))
+    problems = refusal(merger, write_shard(merger.registry / 'shards' / 'registry_typo.csv', rows))
     assert problems[['line', 'column', 'problem']].values.tolist() == [
         [1, 'domain', 'missing'],
         [1, 'domains', 'unknown'],
@@ -274,7 +273,7 @@ def with_license_key(merger: Merger, label: str, license: str | None) -> Merger:
     if license is not None:
         entries[label]['license'] = license
     path.write_text(yaml.safe_dump(sources, sort_keys=False))
-    return Merger(merger.registry, merger.survey, loader=merger.loader)
+    return Merger(merger.registry, loader=merger.loader)
 
 
 @pytest.mark.parametrize(
@@ -301,7 +300,7 @@ def test_a_one_level_grouping_factor_is_refused(merger):
     rows = read_rows(FIXTURES / 'registry_herds.csv')
     rows[0]['grouping_factors'] = 'id'
     rows[1]['grouping_factors'] = 'herd;feed'  # feed has three levels; herd is fine
-    shard = write_shard(merger.survey / 'shards' / 'registry_levels.csv', rows)
+    shard = write_shard(merger.registry / 'shards' / 'registry_levels.csv', rows)
     problems = refusal(merger, shard)
     assert list(problems['problem']) == ['id has no level with two rows']
 
@@ -309,31 +308,31 @@ def test_a_one_level_grouping_factor_is_refused(merger):
 def test_excluded_shard_merges_with_its_tier_and_rivals_the_registry(merger):
     """An object is in the registry or in the exclusions, never both: the merge refuses the
     shard that would put it in the second file, naming the row."""
-    merge_shard(merger, FIXTURES / 'excluded_cattle.csv')
+    merger.merge(FIXTURES / 'excluded_cattle.csv')
     rows = read_rows(merger.registry / 'excluded.csv')
     assert [(r['source'], r['object'], r['tier']) for r in rows] == [('cattle', 'cattle.csv', 'R')]
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     both = read_rows(FIXTURES / 'excluded_cattle.csv')
     both[0] |= {'source': 'herds', 'object': 'herds.csv'}
-    problems = refusal(merger, write_shard(merger.survey / 'shards' / 'excluded_both.csv', both))
+    problems = refusal(merger, write_shard(merger.registry / 'shards' / 'excluded_both.csv', both))
     assert list(problems['key']) == ['herds herds.csv']
     assert problems.iloc[0]['problem'] == 'also in registry.csv'
     rows = read_rows(FIXTURES / 'registry_herds.csv')
     rows[0] |= {'source': 'cattle', 'object': 'cattle.csv', 'types': RENAMED_TYPES, 'response': 'kg', 'grouping_factors': 'area;farm', 'covariates': 'type;diet', 'ignore': 'row'}  # fmt: skip
     problems = refusal(
-        merger, write_shard(merger.survey / 'shards' / 'registry_both.csv', rows[:1])
+        merger, write_shard(merger.registry / 'shards' / 'registry_both.csv', rows[:1])
     )
     assert list(problems['key']) == ['cattle cattle.csv 1']
     assert problems.iloc[0]['problem'] == 'also in excluded.csv'
 
 
 def test_merging_the_same_shard_twice_changes_nothing(merger):
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
-    merge_shard(merger, FIXTURES / 'excluded_cattle.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'excluded_cattle.csv')
     before = {p.name: p.read_bytes() for p in merger.registry.glob('*.csv')}
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     assert merger.replaced == 2
-    merge_shard(merger, FIXTURES / 'excluded_cattle.csv')
+    merger.merge(FIXTURES / 'excluded_cattle.csv')
     after = {p.name: p.read_bytes() for p in merger.registry.glob('*.csv')}
     assert after == before
 
@@ -341,10 +340,10 @@ def test_merging_the_same_shard_twice_changes_nothing(merger):
 def test_a_replaced_row_keeps_its_place(merger, tmp_path):
     """A shard re-merging a row replaces it where it stands, so a correction shows in the
     registry's diff as that row alone and the registry order a seeded draw reads holds."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     first = read_rows(FIXTURES / 'registry_herds.csv')[0]
     shard = write_shard(tmp_path / 'registry_herds_note.csv', [first | {'notes': 're-read'}])
-    merge_shard(merger, shard)
+    merger.merge(shard)
     rows = read_rows(merger.registry / 'registry.csv')
     assert [(r['model_index'], r['notes']) for r in rows][0] == ('1', 're-read')
     assert [r['model_index'] for r in rows] == ['1', '2']
@@ -354,37 +353,37 @@ def test_an_empty_shard_migrates_a_registry_of_the_old_shape(merger):
     """The one-time migration of #7 is a merge of a shard with the new header and no rows: the
     old rows gain `family` and `documented_prior` empty and `license` filled, in the new column
     order; merging it again changes nothing."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     path = merger.registry / 'registry.csv'
     current = read_csv(path)
     old = current.drop(columns=['family', 'documented_prior', 'license'])
     write_csv(old, path)
     header = ','.join(read_rows(FIXTURES / 'registry_herds.csv')[0])
-    shard = merger.survey / 'shards' / 'registry_schema.csv'
+    shard = merger.registry / 'shards' / 'registry_schema.csv'
     shard.write_text(header + '\n')
-    merge_shard(merger, shard)
+    merger.merge(shard)
     migrated = path.read_bytes()
     assert read_csv(path).equals(current)
-    merge_shard(merger, shard)
+    merger.merge(shard)
     assert path.read_bytes() == migrated
 
 
 def test_equal_row_count_and_column_cardinalities_flag_a_duplicate_candidate(merger):
     """The same table under two namings is flagged, not merged: an agent must confirm. The pair
     is written earliest tier first and the registry keeps both until then."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
-    assert not (merger.survey / 'duplicates.csv').exists()
-    merge_shard(merger, FIXTURES / 'registry_cattle.csv')
-    flagged = read_rows(merger.survey / 'duplicates.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
+    assert not (merger.registry / 'duplicates.csv').exists()
+    merger.merge(FIXTURES / 'registry_cattle.csv')
+    flagged = read_rows(merger.registry / 'duplicates.csv')
     assert [(r['source_a'], r['object_a'], r['source_b'], r['object_b'], r['verdict']) for r in flagged] == [
         ('cattle', 'cattle.csv', 'herds', 'herds.csv', 'flagged')
     ]  # fmt: skip
     assert len(read_rows(merger.registry / 'registry.csv')) == 3
     # a `different` verdict keeps both rows and the pair is not flagged again
     verdict = {'source_a': 'herds', 'object_a': 'herds.csv', 'source_b': 'cattle', 'object_b': 'cattle.csv', 'verdict': 'different', 'notes': 'other herds'}  # fmt: skip
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'duplicates_check.csv', [verdict]))
-    merge_shard(merger, FIXTURES / 'registry_cattle.csv')
-    rows = read_rows(merger.survey / 'duplicates.csv')
+    merger.merge(write_shard(merger.registry / 'shards' / 'duplicates_check.csv', [verdict]))
+    merger.merge(FIXTURES / 'registry_cattle.csv')
+    rows = read_rows(merger.registry / 'duplicates.csv')
     assert [(r['source_a'], r['verdict']) for r in rows] == [('cattle', 'different')]
     assert len(read_rows(merger.registry / 'registry.csv')) == 3
 
@@ -400,46 +399,48 @@ def test_a_merger_profiles_each_registry_object_once_across_its_merges(merger, m
 
     profile_table = copies.profile_table
     monkeypatch.setattr(copies, 'profile_table', counting_profile)
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
-    merge_shard(merger, FIXTURES / 'registry_cattle.csv')
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_cattle.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
     assert len(profiled) == 2
 
 
 def test_a_confirmed_duplicate_collapses_into_the_earliest_tier_row_listing_both_sources(merger):
     """Duplicates must not weight the quantiles: the confirmed pair becomes one object, Tier R
     before Tier D, and re-merging the folded shard cannot resurrect it."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
-    merge_shard(merger, FIXTURES / 'registry_cattle.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_cattle.csv')
     verdict = {'source_a': 'cattle', 'object_a': 'cattle.csv', 'source_b': 'herds', 'object_b': 'herds.csv', 'verdict': 'same', 'notes': 'herds is the deposit cattle was built from'}  # fmt: skip
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'duplicates_check.csv', [verdict]))
+    merger.merge(write_shard(merger.registry / 'shards' / 'duplicates_check.csv', [verdict]))
     rows = read_rows(merger.registry / 'registry.csv')
     assert [(r['source'], r['model_index'], r['tier']) for r in rows] == [('cattle', '1', 'R')]
     assert rows[0]['sources'] == 'cattle:cattle.csv;herds:herds.csv'
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
-    merge_shard(merger, FIXTURES / 'registry_cattle.csv')  # a merge with the folded row absent
+    merger.merge(FIXTURES / 'registry_herds.csv')
+    merger.merge(FIXTURES / 'registry_cattle.csv')  # a merge with the folded row absent
     rows = read_rows(merger.registry / 'registry.csv')
     assert [r['source'] for r in rows] == ['cattle']
     assert rows[0]['sources'] == 'cattle:cattle.csv;herds:herds.csv'
-    assert len(read_rows(merger.survey / 'duplicates.csv')) == 1
+    assert len(read_rows(merger.registry / 'duplicates.csv')) == 1
 
 
 def test_a_dropped_shard_moves_an_object_from_the_exclusions_to_the_registry(merger):
     """The rival rule leaves no way to re-file a misjudged object; a dropped shard empties
     both files of it, the re-filing shard then empties dropped.csv again. An object in neither
     file cannot be dropped."""
-    merge_shard(merger, FIXTURES / 'excluded_cattle.csv')
+    merger.merge(FIXTURES / 'excluded_cattle.csv')
     drop = {'source': 'cattle', 'object': 'cattle.csv', 'reason': 'farms are the grouping'}
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'dropped_cattle.csv', [drop]))
+    merger.merge(write_shard(merger.registry / 'shards' / 'dropped_cattle.csv', [drop]))
     assert read_rows(merger.registry / 'excluded.csv') == []
-    assert [(r['object'], r['tier']) for r in read_rows(merger.survey / 'dropped.csv')] == [
+    assert [(r['object'], r['tier']) for r in read_rows(merger.registry / 'dropped.csv')] == [
         ('cattle.csv', 'R')
     ]
-    merge_shard(merger, FIXTURES / 'registry_cattle.csv')
+    merger.merge(FIXTURES / 'registry_cattle.csv')
     assert [r['source'] for r in read_rows(merger.registry / 'registry.csv')] == ['cattle']
-    assert read_rows(merger.survey / 'dropped.csv') == []
+    assert read_rows(merger.registry / 'dropped.csv') == []
     stray = {'source': 'herds', 'object': 'herds.csv', 'reason': 'never filed'}
-    problems = refusal(merger, write_shard(merger.survey / 'shards' / 'dropped_stray.csv', [stray]))
+    problems = refusal(
+        merger, write_shard(merger.registry / 'shards' / 'dropped_stray.csv', [stray])
+    )
     assert list(problems['problem']) == ['not in registry.csv or excluded.csv']
 
 
@@ -447,26 +448,11 @@ def test_a_dropped_object_the_census_no_longer_enumerates_leaves_every_file(merg
     """A re-pull can stop enumerating an excluded object (base R's beaver1 once beavers.R
     reads as one object, #14); nothing can re-file it, so dropping it deletes its key."""
     gone = {'source': 'cattle', 'object': 'cattle.old', 'reason': 'no grouping structure', 'detail': ''}  # fmt: skip
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'excluded_gone.csv', [gone]))
+    merger.merge(write_shard(merger.registry / 'shards' / 'excluded_gone.csv', [gone]))
     drop = {'source': 'cattle', 'object': 'cattle.old', 'reason': 'no longer a census object'}
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'dropped_gone.csv', [drop]))
+    merger.merge(write_shard(merger.registry / 'shards' / 'dropped_gone.csv', [drop]))
     assert read_rows(merger.registry / 'excluded.csv') == []
-    assert read_rows(merger.survey / 'dropped.csv') == []
-
-
-def test_the_census_lands_in_the_registry_and_the_bookkeeping_in_the_survey(split_merger):
-    """registry/ is what the package ships, so a merge writes only the census there; the
-    duplicate flags and the dropped list stay with the survey's working files."""
-    merger = split_merger
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
-    merge_shard(merger, FIXTURES / 'excluded_cattle.csv')
-    drop = {'source': 'cattle', 'object': 'cattle.csv', 'reason': 'farms are the grouping'}
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'dropped_cattle.csv', [drop]))
-    merge_shard(merger, FIXTURES / 'registry_cattle.csv')  # flags the pair with herds
-    registry_files = sorted(p.name for p in merger.registry.iterdir() if p.is_file())
-    survey_files = sorted(p.name for p in merger.survey.iterdir() if p.is_file())
-    assert registry_files == ['excluded.csv', 'fits.csv', 'flat.csv', 'flat_columns.csv', 'flat_response_statistics.csv', 'manifest.csv', 'registry.csv', 'sources.yaml']  # fmt: skip
-    assert survey_files == ['dropped.csv', 'duplicates.csv', 'flat_agreement.csv', 'flat_response_agreement.csv', 'flat_response_recheck_agreement.csv', 'flat_responses.csv', 'flat_screen.csv', 'flat_verdicts.csv']  # fmt: skip
+    assert read_rows(merger.registry / 'dropped.csv') == []
 
 
 def test_the_merge_script_merges_several_shards_in_turn(merger):
@@ -475,14 +461,15 @@ def test_the_merge_script_merges_several_shards_in_turn(merger):
     merges before it filled, so the run is offline."""
     shards = [FIXTURES / 'registry_herds.csv', FIXTURES / 'registry_cattle.csv']
     for shard in shards:
-        merge_shard(merger, shard)
+        merger.merge(shard)
     names = ('registry.csv', 'manifest.csv')
     merged = {name: (merger.registry / name).read_bytes() for name in names}
-    empty_census(merger.registry)
+    empty_registry(merger.registry)
 
-    folders = ['--registry', merger.registry, '--survey', merger.survey]
     subprocess.run(
-        [sys.executable, '-m', 'pipeline.merge', *shards, *folders], cwd=ROOT, check=True
+        [sys.executable, '-m', 'pipeline.merge', *shards, '--registry', merger.registry],
+        cwd=ROOT,
+        check=True,
     )
 
     assert {name: (merger.registry / name).read_bytes() for name in names} == merged
@@ -493,7 +480,7 @@ def test_a_composite_grouping_factor_merges_and_gets_its_own_dimension_row(merge
     combination and measures it like any factor (the pilot's split-plot whole plots, #20)."""
     rows = read_rows(FIXTURES / 'registry_herds.csv')
     rows[0]['grouping_factors'] = 'region;region:breed'
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'registry_pairs.csv', rows[:1]))
+    merger.merge(write_shard(merger.registry / 'shards' / 'registry_pairs.csv', rows[:1]))
     run_measure(merger)
     dimensions = read_rows(merger.registry / 'dimensions.csv')
     assert [(r['factor'], r['n_groups'], r['relation']) for r in dimensions] == [
@@ -502,62 +489,44 @@ def test_a_composite_grouping_factor_merges_and_gets_its_own_dimension_row(merge
     ]
 
 
-def test_a_merge_leaves_fits_csv_as_the_last_fits_pass_wrote_it(merger):
-    """The fits run on a cluster, apart from the merge (ADR 0006)."""
-    fits = (FIXTURES / 'fits.csv').read_bytes()
-    (merger.registry / 'fits.csv').write_bytes(fits)
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
-    assert (merger.registry / 'fits.csv').read_bytes() == fits
-
-
-def test_a_merge_leaves_the_flat_files_as_the_last_flat_pass_wrote_them(merger):
-    """The flat pass loads a thousand tables and refuses while a flagged one has no verdict,
-    so a shard merged during the second reading neither reruns it nor fails (#115)."""
-    written = {}
-    for name in ('flat.csv', 'flat_columns.csv'):
-        written[name] = (FIXTURES / name).read_bytes()
-        (merger.registry / name).write_bytes(written[name])
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
-    for name, text in written.items():
-        assert (merger.registry / name).read_bytes() == text
-
-
-def test_a_merge_writes_the_manifest_and_leaves_the_measured_files_and_the_summary(merger):
-    """Admission and a release need the merged registry and its manifest the same day, but the
-    measurement took hours on #162's largest tables. So a merge measures nothing, and
-    `measure.py` writes the measured files and the summary as a job of its own (#172)."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+def test_a_merge_leaves_the_files_the_other_steps_write(merger):
+    """The fits, the measurement and the flat sample each run as a step of their own, the
+    measurement for hours on the largest tables, so a merge rewrites none of their files, and a
+    shard merged during the flat sample's second reading neither reruns it nor fails."""
+    for name in ('fits.csv', 'flat.csv', 'flat_columns.csv'):
+        (merger.registry / name).write_bytes((FIXTURES / name).read_bytes())
+    merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
-    measured = {name: (merger.registry / name).read_bytes() for name in MEASURED}
-    merge_shard(merger, FIXTURES / 'registry_cattle.csv')
-    assert {name: (merger.registry / name).read_bytes() for name in MEASURED} == measured
-    objects = [r['object'] for r in read_rows(merger.registry / 'manifest.csv')]
-    assert objects == ['herds.csv', 'cattle.csv']
+    names = ('fits.csv', 'flat.csv', 'flat_columns.csv', *MEASURED)
+    written = {name: (merger.registry / name).read_bytes() for name in names}
+    merger.merge(FIXTURES / 'registry_cattle.csv')
+    assert {name: (merger.registry / name).read_bytes() for name in names} == written
 
 
 def test_every_merge_names_each_registry_objects_file_in_the_manifest(merger):
     """The lean fetch (#4) loads an object from the file the manifest names, checked against
     its sha256: one row per registry object, however many models it has, taken from the
-    whole source in the survey's cache."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
+    whole source in the cache."""
+    merger.merge(FIXTURES / 'registry_herds.csv')
     herds = (FIXTURES / 'herds.csv').read_text().encode()  # as conftest zips it
     sha256 = hashlib.sha256(herds).hexdigest()
     rows = read_rows(merger.registry / 'manifest.csv')
     assert rows == [
         {'source': 'herds', 'object': 'herds.csv', 'file': 'herds.csv', 'sha256': sha256, 'size': str(len(herds))}
     ]  # fmt: skip
+    merger.merge(FIXTURES / 'registry_cattle.csv')
+    objects = [r['object'] for r in read_rows(merger.registry / 'manifest.csv')]
+    assert objects == ['herds.csv', 'cattle.csv']
 
 
 VERDICT = {'source': 'cattle', 'object': 'cattle.csv', 'verdict': 'wide', 'evidence': 'calvings as columns'}  # fmt: skip
 
 
-def test_a_verdict_shard_merges_into_the_survey_with_its_tier_filled_in(split_merger):
-    """The second reading's verdicts are survey bookkeeping, beside dropped.csv; a verdict
-    decides its flat table and moves the object out of no file."""
-    merger = split_merger
-    merge_shard(merger, FIXTURES / 'excluded_cattle.csv')
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'flat_second.csv', [VERDICT]))
-    assert read_rows(merger.survey / 'flat_verdicts.csv') == [VERDICT | {'tier': 'R'}]
+def test_a_verdict_shard_merges_with_its_tier_filled_in(merger):
+    """A verdict decides its flat table and moves the object out of no file."""
+    merger.merge(FIXTURES / 'excluded_cattle.csv')
+    merger.merge(write_shard(merger.registry / 'shards' / 'flat_second.csv', [VERDICT]))
+    assert read_rows(merger.registry / 'flat_verdicts.csv') == [VERDICT | {'tier': 'R'}]
     assert [r['object'] for r in read_rows(merger.registry / 'excluded.csv')] == ['cattle.csv']
 
 
@@ -575,13 +544,13 @@ def test_a_verdict_outside_the_vocabulary_or_on_an_unknown_object_is_refused_nam
 ):
     """Checked as a dropped shard is: the glossary's three verdicts, a line of evidence each,
     and an object the census holds."""
-    merge_shard(merger, FIXTURES / 'excluded_cattle.csv')
+    merger.merge(FIXTURES / 'excluded_cattle.csv')
     verdict = VERDICT | edit
-    problems = refusal(merger, write_shard(merger.survey / 'shards' / 'flat_bad.csv', [verdict]))
+    problems = refusal(merger, write_shard(merger.registry / 'shards' / 'flat_bad.csv', [verdict]))
     assert problems[['line', 'key', 'column', 'problem']].values.tolist() == [
         [2, f'cattle {verdict["object"]}', column, problem]
     ]
-    assert read_rows(merger.survey / 'flat_verdicts.csv') == []
+    assert read_rows(merger.registry / 'flat_verdicts.csv') == []
 
 
 RESPONSE = {'source': 'cattle', 'object': 'cattle.csv', 'response': 'kg', 'evidence': 'lm(kg ~ diet + calving) in its help page', 'response_type': 'continuous', 'trials': ''}  # fmt: skip
@@ -596,14 +565,12 @@ RESPONSE = {'source': 'cattle', 'object': 'cattle.csv', 'response': 'kg', 'evide
     ],
     ids=['a-continuous-response', 'a-binomial-one-with-its-trials', 'none-without-a-type'],
 )
-def test_a_response_shard_merges_into_the_survey_with_its_tier_filled_in(split_merger, reading):
-    """A flat table's response is survey bookkeeping, beside the verdicts; `none` is a reading
-    too, for a table no documented model fits."""
-    merger = split_merger
-    merge_shard(merger, FIXTURES / 'excluded_cattle.csv')
+def test_a_response_shard_merges_with_its_tier_filled_in(merger, reading):
+    """`none` is a reading too, for a table no documented model fits."""
+    merger.merge(FIXTURES / 'excluded_cattle.csv')
     reading = RESPONSE | reading
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'response_first.csv', [reading]))
-    assert read_rows(merger.survey / 'flat_responses.csv') == [reading | {'tier': 'R'}]
+    merger.merge(write_shard(merger.registry / 'shards' / 'response_first.csv', [reading]))
+    assert read_rows(merger.registry / 'flat_responses.csv') == [reading | {'tier': 'R'}]
 
 
 @pytest.mark.parametrize(
@@ -637,24 +604,24 @@ def test_a_response_the_table_or_its_type_contradicts_is_refused(merger, edit, c
     """A response is a column of the loaded table or `none`, read with a line of evidence on an
     object the census holds. A named response carries its type, checked against its column as
     a registry row's is."""
-    merge_shard(merger, FIXTURES / 'excluded_cattle.csv')
+    merger.merge(FIXTURES / 'excluded_cattle.csv')
     reading = RESPONSE | edit
     problems = refusal(
-        merger, write_shard(merger.survey / 'shards' / 'response_bad.csv', [reading])
+        merger, write_shard(merger.registry / 'shards' / 'response_bad.csv', [reading])
     )
     assert problems[['line', 'key', 'column', 'problem']].values.tolist() == [
         [2, f'cattle {reading["object"]}', column, problem]
     ]
-    assert read_rows(merger.survey / 'flat_responses.csv') == []
+    assert read_rows(merger.registry / 'flat_responses.csv') == []
 
 
-def test_a_flat_merge_leaves_the_manifest_as_it_is(merger):
-    """A verdict or a response changes no registry row, so its merge skips the manifest,
-    which reads every registry object's file."""
-    merge_shard(merger, FIXTURES / 'registry_herds.csv')
-    merge_shard(merger, FIXTURES / 'excluded_cattle.csv')
+def test_a_merge_that_changes_no_registry_row_leaves_the_manifest(merger):
+    """An exclusion, a verdict or a response changes no registry row, so its merge skips the
+    manifest, which reads every registry object's file."""
+    merger.merge(FIXTURES / 'registry_herds.csv')
     manifest = merger.registry / 'manifest.csv'
     written = manifest.stat().st_mtime_ns
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'flat_second.csv', [VERDICT]))
-    merge_shard(merger, write_shard(merger.survey / 'shards' / 'response_first.csv', [RESPONSE]))
+    merger.merge(FIXTURES / 'excluded_cattle.csv')
+    merger.merge(write_shard(merger.registry / 'shards' / 'flat_second.csv', [VERDICT]))
+    merger.merge(write_shard(merger.registry / 'shards' / 'response_first.csv', [RESPONSE]))
     assert manifest.stat().st_mtime_ns == written

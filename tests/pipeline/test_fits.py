@@ -7,7 +7,7 @@ from typing import get_args
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import FIXTURES, merge_shard, parsed, read_rows
+from conftest import FIXTURES, parsed, read_rows
 from mixedbench.contract import FAMILY
 from mixedbench.frequentist import Family, Fit, Term, fit
 from mixedbench.registry.installed import Preparations
@@ -209,12 +209,12 @@ def merged_herds(
     rows[0]['formula'] = formula
     if counted:
         rows[1] |= {'response_type': 'count', 'trials': '', 'formula': counted}
-    shard = merger.survey / 'shards' / 'registry_fits.csv'
+    shard = merger.registry / 'shards' / 'registry_fits.csv'
     write_csv(pd.DataFrame(rows), shard)
-    merge_shard(merger, shard)
+    merger.merge(shard)
     listed = pd.DataFrame(list(preparations), columns=Preparations.COLUMNS)
     write_csv(listed, merger.registry / 'fits_preparation.csv')
-    return Fitter(merger.registry, merger.loader, merger.survey / 'fits')
+    return Fitter(merger.registry, merger.loader, merger.registry / 'fits')
 
 
 def test_the_pass_collects_a_row_per_factor_of_every_row_it_fits(merger):
