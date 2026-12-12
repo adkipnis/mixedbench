@@ -38,6 +38,10 @@ def record(dir: Path) -> dict:
     return json.loads((dir / 'run.json').read_text())
 
 
+def files_in(dir: Path) -> list[str]:
+    return sorted(path.name for path in dir.iterdir())
+
+
 def draws_per_chain(file: Path) -> dict[int, list[int]]:
     return pd.read_parquet(file).groupby('chain')['draw'].apply(list).to_dict()
 
@@ -77,22 +81,17 @@ def test_a_run_records_its_seed_aliases_and_r_stack(ran) -> None:
 
 @pytest.mark.brms
 def test_a_run_records_each_level_with_its_settings_time_and_diagnostics(ran) -> None:
-    """The bar gates on R-hat, ESS and divergences, the random effects' too,
-    so a passing level shows them within it; tree depth and E-BFMI per chain are recorded for a
-    reviewer."""
+    """A level records what the bar gates on, R-hat, ESS and divergences, the random effects'
+    too, and for a reviewer tree depth and E-BFMI per chain."""
     _, _, dir = ran
     [level] = record(dir)['levels']
     assert (level['level'], level['outcome']) == (0, 'passed')
     assert level['settings'] == runner.LEVELS[0]
     assert level['seconds'] > 0
-    assert level['rhat'] < 1.01
-    assert min(level['ess_bulk'], level['ess_tail']) >= 400
-    assert level['divergences'] == 0
+    assert set(PASSING) <= set(level)
     assert level['treedepth_hits'] == 0
     assert len(level['ebfmi']) == 4
     assert min(level['ebfmi']) > 0.3  # a healthy fit, above the usual warning threshold
-    assert 1 <= level['rhat_locals'] < 1.05
-    assert min(level['ess_bulk_locals'], level['ess_tail_locals']) >= 400
 
 
 @pytest.mark.brms
@@ -182,6 +181,49 @@ def test_a_pin_mismatch_raises_before_any_level(
 # the ladder and the ends of a run
 # ==============================================================================================
 
+
+def test_the_ladder_runs_four_chains_at_every_level_and_stores_4000_draws() -> None:
+    """ADR 0004's ladder runs four chains in parallel at every level.
+    Level 1 warms up longer at a higher adapt_delta.
+    Level 2 also deepens the trees and samples 2,000 draws per chain, thinned by 2.
+    So every level stores 4,000 draws.
+    Level 3 is level 2 with the dense metric."""
+    level_2 = {
+        'chains': 4,
+        'cores': 4,
+        'warmup': 4000,
+        'draws': 2000,
+        'thin': 2,
+        'adapt_delta': 0.99,
+        'max_treedepth': 12,
+        'metric': 'diag_e',
+    }
+    assert runner.LEVELS == {
+        0: {
+            'chains': 4,
+            'cores': 4,
+            'warmup': 1000,
+            'draws': 1000,
+            'thin': 1,
+            'adapt_delta': 0.8,
+            'max_treedepth': 10,
+            'metric': 'diag_e',
+        },
+        1: {
+            'chains': 4,
+            'cores': 4,
+            'warmup': 2000,
+            'draws': 1000,
+            'thin': 1,
+            'adapt_delta': 0.9,
+            'max_treedepth': 10,
+            'metric': 'diag_e',
+        },
+        2: level_2,
+        3: level_2 | {'metric': 'dense_e'},
+    }
+
+
 PASSING = {  # at the edge
     'rhat': 1.009,
     'ess_bulk': 400.0,
@@ -196,21 +238,21 @@ PASSING = {  # at the edge
 @pytest.mark.parametrize(
     'diagnostic, value',
     [
-        ('rhat', 1.01),
-        ('rhat', math.nan),
-        ('ess_bulk', 399.0),
-        ('ess_bulk', math.nan),
-        ('ess_tail', 399.0),
-        ('ess_tail', math.nan),
-        ('divergences', 1),
-        ('rhat_locals', 1.05),
-        ('rhat_locals', math.nan),
-        ('ess_bulk_locals', 399.0),
-        ('ess_bulk_locals', math.nan),
-        ('ess_tail_locals', 399.0),
-        ('ess_tail_locals', math.nan),
+        pytest.param('rhat', 1.01, id='rhat at its threshold'),
+        pytest.param('rhat', math.nan, id='rhat not computed'),
+        pytest.param('ess_bulk', 399.0, id='bulk ESS below its threshold'),
+        pytest.param('ess_bulk', math.nan, id='bulk ESS not computed'),
+        pytest.param('ess_tail', 399.0, id='tail ESS below its threshold'),
+        pytest.param('ess_tail', math.nan, id='tail ESS not computed'),
+        pytest.param('divergences', 1, id='one divergence'),
+        pytest.param('rhat_locals', 1.05, id='the random effects rhat at its threshold'),
+        pytest.param('rhat_locals', math.nan, id='the random effects rhat not computed'),
+        pytest.param('ess_bulk_locals', 399.0, id='the random effects bulk ESS below its threshold'),
+        pytest.param('ess_bulk_locals', math.nan, id='the random effects bulk ESS not computed'),
+        pytest.param('ess_tail_locals', 399.0, id='the random effects tail ESS below its threshold'),
+        pytest.param('ess_tail_locals', math.nan, id='the random effects tail ESS not computed'),
     ],
-)
+)  # fmt: skip
 def test_the_bar_fails_past_a_threshold_and_on_nan(diagnostic: str, value: float) -> None:
     """Without R. posterior gives NaN for an R-hat or ESS it could not compute,
     and a NaN that passed would make a reference of an unchecked fit."""
@@ -240,9 +282,8 @@ def test_a_failed_bar_climbs_the_ladder_and_ends_as_bar_at_level_3(
     levels = record(dir)['levels']
     assert (outcome.outcome, outcome.level) == ('bar', 3)
     assert [level['outcome'] for level in levels] == ['bar', 'bar', 'bar', 'bar']
-    assert sorted(path.name for path in dir.iterdir()) == ['R.log', 'run.json']
-    for level in levels:
-        assert list(level['by_parameter']) == list(problem.global_draws())
+    assert files_in(dir) == ['R.log', 'run.json']
+    assert [list(level['by_parameter']) for level in levels] == [list(problem.global_draws())] * 4
 
 
 @pytest.mark.brms
@@ -329,7 +370,7 @@ def test_a_run_out_of_time_ends_as_cap_with_its_record(
     dir = problem_dir(tmp_path, problem)
     assert (outcome.outcome, outcome.level) == ('cap', 0)
     assert [level['outcome'] for level in record(dir)['levels']] == ['cap']
-    assert sorted(path.name for path in dir.iterdir()) == ['R.log', 'run.json']
+    assert files_in(dir) == ['R.log', 'run.json']
 
 
 @pytest.mark.brms
@@ -344,7 +385,7 @@ def test_a_rerun_leaves_no_file_of_the_earlier_run(
     dir.mkdir()
     (dir / 'globals.parquet').write_text('an earlier run')
     runner.run(problem, tmp_path)
-    assert sorted(path.name for path in dir.iterdir()) == ['R.log', 'run.json']
+    assert files_in(dir) == ['R.log', 'run.json']
 
 
 @pytest.mark.brms
@@ -361,7 +402,7 @@ def test_an_r_error_ends_the_run_as_error_and_keeps_r_log(
     dir = problem_dir(tmp_path, problem)
     assert (outcome.outcome, outcome.level) == ('error', 0)
     assert [level['outcome'] for level in record(dir)['levels']] == ['error']
-    assert sorted(path.name for path in dir.iterdir()) == ['R.log', 'run.json']
+    assert files_in(dir) == ['R.log', 'run.json']
     log = (dir / 'R.log').read_text()
     assert 'brms_2.23.0' in log
     assert 'adapt_delta' in log
@@ -384,7 +425,7 @@ def test_each_model_shape_writes_its_draws_stan_program_and_data(shape, tmp_path
     outcome = runner.run(problem, tmp_path)
     dir = problem_dir(tmp_path, problem)
     assert outcome.outcome == 'passed'
-    assert sorted(path.name for path in dir.iterdir()) == [
+    assert files_in(dir) == [
         'R.log',
         'globals.parquet',
         'locals.parquet',
