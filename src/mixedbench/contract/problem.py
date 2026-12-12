@@ -45,7 +45,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from importlib.metadata import version
 from itertools import combinations
-from typing import Literal
+from typing import Literal, get_args
 
 import numpy as np
 import pandas as pd
@@ -57,13 +57,15 @@ from mixedbench.registry.row import Row, parts
 # the constants, aliases and records the problem and its builder share
 CONTRACT = int(version('mixedbench').partition('.')[0])  # the package's major version
 Regime = Literal['full', 'rows', 'groups', 'reveal']
-DEALT = ('rows', 'groups', 'reveal')  # the regimes dealt into folds, a table column each
+DEALT = get_args(Regime)[1:]  # the regimes dealt into folds, a table column each
 REVEAL_LEVELS = (1, 2, 4, 8, 16, 32, 64, 128, 256, 512)  # a held group's own rows a fit sees
 REPLICATIONS = 5  # seeded orders of a held group's own rows
 RANKS = tuple(f'rank_{replication}' for replication in range(REPLICATIONS))
 # the table's columns that deal the regimes
 REGIME_COLUMNS = (*DEALT, 'test', *RANKS)
 Grouping = Literal['single', 'nested', 'crossed', 'mixed']  # how a problem's factors relate
+# a column's kind, by the typing rule
+Kind = Literal['continuous', 'binary', 'categorical', 'ordered']
 # the family rule: the response type sets brms's family and link
 FAMILY = {
     'continuous': ('gaussian', 'identity'),
@@ -115,7 +117,7 @@ class Refused(Exception):
 # =====================================================================================
 # the pipeline uses these rules too, so its design widths, coded columns and factor
 # relations match the builds
-def column_kind(values: pd.Series) -> tuple[str, int | str]:
+def column_kind(values: pd.Series) -> tuple[Kind, int | str]:
     """Returns a column's kind and optionally its level count k."""
     distinct = values.dropna().nunique()
     dtype = values.dtype
@@ -129,7 +131,7 @@ def column_kind(values: pd.Series) -> tuple[str, int | str]:
     return 'continuous', ''
 
 
-def count_width(kind: str, levels: int | str) -> int:
+def count_width(kind: Kind, levels: int | str) -> int:
     """Returns the design columns `code_covariate` codes a covariate of the kind into."""
     if kind in ('categorical', 'ordered'):
         return levels - 1
@@ -142,8 +144,12 @@ def code_covariate(values: pd.Series) -> dict[str, pd.Series]:
     - A binary one becomes 0/1.
     - Any other becomes treatment contrasts `<column>[<level>]`.
     The first loaded level is used as the reference."""
-    column = values.name
     kind, _ = column_kind(values)
+    return _code_by_kind(values, kind)
+
+
+def _code_by_kind(values: pd.Series, kind: Kind) -> dict[str, pd.Series]:
+    column = values.name
     if kind == 'continuous':
         return {column: values.astype(float)}
     loaded = _order_levels(values)
@@ -463,14 +469,14 @@ class _Builder:
         self._refuse_separated(table)
         composed = with_composites(table, row.grouping_factors)
         self.table = self._drop_incomplete(composed)
-        if self.table.empty:  # nlme Phenobarb: doses and responses on different rows
+        if self.table.empty:
             raise Refused(self.id, 'no row has every model value')
         self.dropped_share = (len(table) - len(self.table)) / len(table)
         self._convert_few_level_factors()
 
     def build(self) -> Problem:
         kinds = self._type_covariates()
-        terms = self._code_terms()
+        terms = self._code_terms(kinds)
         coded, dropped_columns = drop_aliased(terms, len(self.table))
         design = self._assemble_design(coded)
         covariates = self._select_parts(terms, design)
@@ -479,6 +485,7 @@ class _Builder:
         columns = covariates | self._code_response() | factors | regimes
         table = pd.DataFrame(columns).reset_index(drop=True)
         correlations = self._list_correlations(coded)
+        levels = self._list_levels(kinds)
         family, link = FAMILY[self.row.response_type]
         return Problem(
             id=self.id,
@@ -486,7 +493,7 @@ class _Builder:
             design=tuple(design),
             response=self.row.response,
             factors=self.row.grouping_factors,
-            levels=self._list_levels(kinds),
+            levels=levels,
             scales=self._measure_folds(table, kinds),
             dropped_share=self.dropped_share,
             dropped_columns=dropped_columns,
@@ -494,7 +501,7 @@ class _Builder:
             family=family,
             link=link,
             prior=self._assign_prior(design, correlations),
-            parameters=self._name_parameters(design, coded, correlations),
+            parameters=self._name_parameters(design, coded, correlations, levels),
             correlations=correlations,
             contract=CONTRACT,
         )
@@ -561,18 +568,18 @@ class _Builder:
         # integer codes would type as continuous
         self.table = self.table.astype({factor: 'category' for factor in few})
 
-    def _type_covariates(self) -> dict[str, str]:
+    def _type_covariates(self) -> dict[str, Kind]:
         """Returns each covariate's kind, by the typing rule."""
         kinds = {}
         for column in self.row.covariates:
             kinds[column], _ = column_kind(self.table[column])
         return kinds
 
-    def _code_terms(self) -> Coded:
+    def _code_terms(self, kinds: dict[str, Kind]) -> Coded:
         """Returns the coded columns of each covariate, then of each interaction."""
         coded = {}
         for covariate in self.row.covariates:
-            coded[covariate] = code_covariate(self.table[covariate])
+            coded[covariate] = _code_by_kind(self.table[covariate], kinds[covariate])
         for term in self.row.interactions:
             coded[term] = self._code_interaction(term, coded)
         return coded
@@ -629,7 +636,7 @@ class _Builder:
             response[self.row.trials] = self.table[self.row.trials]
         return response
 
-    def _list_levels(self, kinds: dict[str, str]) -> dict[str, tuple]:
+    def _list_levels(self, kinds: dict[str, Kind]) -> dict[str, tuple]:
         """Returns the loaded level order of each recoded column."""
         recoded = [column for column, kind in kinds.items() if kind != 'continuous']
         if self.row.response_type in ('binary', 'ordinal'):
@@ -723,7 +730,7 @@ class _Builder:
     def _measure_folds(
         self,
         table: pd.DataFrame,
-        kinds: dict[str, str],
+        kinds: dict[str, Kind],
     ) -> dict[Regime, tuple[dict[str, Scale], ...]]:
         """Returns each fold's scales over the rows every fit of the fold sees."""
         continuous = [column for column, kind in kinds.items() if kind == 'continuous']
@@ -781,12 +788,13 @@ class _Builder:
         design: dict[str, pd.Series],
         coded: Coded,
         correlations: dict[str, tuple[str, ...]],
+        levels: dict[str, tuple],
     ) -> tuple[str, ...]:
         """Returns the global parameter names in brms's block order."""
         names = list(design)
         if self.row.response_type == 'ordinal':  # the thresholds replace `Intercept`
-            levels = _order_levels(self.table[self.row.response])
-            thresholds = [f'Intercept[{k}]' for k in range(1, len(levels))]
+            categories = len(levels[self.row.response])
+            thresholds = [f'Intercept[{k}]' for k in range(1, categories)]
             names = thresholds + names[1:]
         for factor in self.row.grouping_factors:
             names += self._name_random_effects(factor, coded)
