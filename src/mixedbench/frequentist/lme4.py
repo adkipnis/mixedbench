@@ -1,4 +1,5 @@
-"""lme4.py defines a mixed model's frequentist fit: a table, a formula and a family in, lme4's fit out.
+"""lme4.py defines a mixed model's frequentist fit: a table, a formula and a family in,
+lme4's fit out.
 
 Python writes the table and the model for R, and `lme4.R` fits the formula as written.
 R writes back one fixed set: how the fit ended, the fixed effects with their Wald standard errors,

@@ -72,7 +72,8 @@ def dropped_part() -> Problem:
 # the shapes of #63's fixtures
 # ==============================================================================================
 # a problem per model shape, which the real-R tests fit.
-# `fixtures/` holds brms's draws of each but `binomial_trials` and the uncorrelated `gaussian_slopes`.
+# `fixtures/` holds brms's draws of each but `binomial_trials` and the uncorrelated
+# `gaussian_slopes`.
 # a problem keeps its fixture's columns, factors and group counts, so brms's labels name its aliases
 
 
