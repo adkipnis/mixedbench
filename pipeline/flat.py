@@ -31,7 +31,7 @@ from mixedbench.registry.row import read_csv, write_csv
 from pipeline.columns import COLUMN_STATISTICS, measure_max_abs_rho, measure_shape
 from pipeline.dimensions import compute_condition_index
 from pipeline.responses import MARGINAL_COLUMNS, code_response, measure_response
-from pipeline.schema import FLAT_RESPONSES, FLAT_VERDICTS, Table
+from pipeline.schema import FLAT_RESPONSES, FLAT_VERDICTS, NOT_FLAT, Table
 from pipeline.frame import read_frame
 
 HERE = Path(__file__).parent
@@ -42,9 +42,6 @@ HERE = Path(__file__).parent
 # the pre-screen's verdict -> the stratum of a table filed `no grouping structure`; a table
 # stopped at `one column`, `under 3 rows` or `no frame` cannot be measured
 STRATA = {'pass': 'read', 'no repeated column': 'prescreened'}
-# opens a response reading's evidence where the reader found the table grouped or wide, which
-# flags the table as the screen does
-NOT_FLAT = 'NOT FLAT:'
 # flat_screen.csv: one row per frame table; a list of words or columns is `;`-separated
 SCREEN_COLUMNS = (
     'source', 'object', 'tier', 'stratum', 'words', 'id_columns', 'integer_columns', 'flagged',

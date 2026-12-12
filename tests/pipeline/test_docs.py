@@ -8,7 +8,7 @@ from typing import get_args
 
 import pytest
 from mixedbench.frequentist import Status
-from mixedbench.registry.row import Family, ResponseType, Verified
+from mixedbench.registry.row import Family, ResponseType, Verified, read_csv
 from pipeline.columns import COLUMN_COLUMNS
 from pipeline.dimensions import DIMENSION_COLUMNS
 from pipeline.fits import FIT_COLUMNS
@@ -16,7 +16,7 @@ from pipeline.flat import FLAT_COLUMN_COLUMNS, FLAT_COLUMNS, SCREEN_COLUMNS
 from pipeline.groups import COLUMN_FACTOR_COLUMNS
 from pipeline.pairs import FACTOR_PAIR_COLUMNS
 from pipeline.responses import RESPONSE_COLUMNS
-from pipeline.schema import ALLOWED, CANDIDATE_COLUMNS, SCREENS, TABLES
+from pipeline.schema import ALLOWED, CANDIDATE_COLUMNS, TABLES
 
 ROOT = Path(__file__).resolve().parents[2]
 # UTF-8 on every platform: Windows reads cp1252 by default, which refuses registry.md
@@ -76,7 +76,8 @@ def test_readme_documents_the_candidates_and_the_frame():
         assert re.search(rf'`{column}`', README), f'candidates.{column} undocumented'
     for key in ('cap', 'seed', 'dropped', 'kind', 'name', 'pin', 'checksum', 'path'):
         assert re.search(rf'`{key}`', REGISTRY), f'sources.yaml key {key!r} undocumented'
-    for verdict in SCREENS:
+    screens = set(read_csv(ROOT / 'registry' / 'candidates.csv')['screen'])
+    for verdict in screens:
         assert f'`{verdict}`' in README, f'screen verdict {verdict!r} undocumented'
 
 

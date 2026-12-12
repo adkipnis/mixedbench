@@ -17,10 +17,9 @@ from mixedbench.registry.row import read_csv
 from pipeline.columns import COLUMN_STATISTICS
 from pipeline.dimensions import CONDITIONS, pick_observed
 from pipeline.fits import FACTOR_STATISTICS, FIT_STATISTICS, ROW_STATISTICS
-from pipeline.flat import NOT_FLAT
 from pipeline.groups import COLUMN_FACTOR_STATISTICS
 from pipeline.pairs import FACTOR_PAIR_STATISTICS
-from pipeline.schema import TIERS
+from pipeline.schema import NOT_FLAT, TIERS
 
 # =====================================================================================
 # globals

@@ -1,10 +1,7 @@
-"""File contract of the GLMM dimension survey: what a writer knows of `registry.csv`,
-`excluded.csv`, `duplicates.csv`, `dropped.csv`, `flat_verdicts.csv` and `flat_responses.csv`
-(agent and script columns, allowed values, row keys) and the shape of `sources.yaml`.
-The registry row's dialect, columns, vocabularies and grammars are the package's
+"""schema.py defines the files agents write: each table's agent and script columns, row key and
+allowed values, which the merge enforces. `docs/registry.md` and the pipeline's README document
+them, and a registry row's dialect, columns, vocabularies and grammars are the package's
 (`mixedbench.registry.row`).
-The merge script enforces it, and agents write shards with exactly the agent columns.
-Documented for humans in `docs/registry.md` and `README.md`.
 """
 
 from __future__ import annotations
@@ -80,6 +77,9 @@ FLAT_RESPONSES = Table(
     script_columns=('tier',),
     key=('source', 'object'),
 )
+# opens a response reading's evidence where the reader found the table grouped or wide, which
+# flags the table as the screen does
+NOT_FLAT = 'NOT FLAT:'
 
 TABLES = {
     'registry': REGISTRY,
@@ -112,15 +112,6 @@ CANDIDATE_COLUMNS = (
     'tier', 'source', 'pin', 'object', 'file', 'n_rows', 'n_cols',
     'n_numeric', 'n_categorical', 'n_string', 'n_other', 'reader', 'screen', 'capped',
 )  # fmt: skip
-# What a table needs before an agent reads it: a frame, a response and a possible grouping
-# column. The discards go to `shards/excluded_prescreen.csv` under the reason given here.
-SCREENS = {
-    'pass': None,
-    'no frame': 'unreadable format',
-    'under 3 rows': 'no grouping structure',
-    'one column': 'no grouping structure',
-    'no repeated column': 'no grouping structure',
-}
 
 
 # =====================================================================================
@@ -169,7 +160,7 @@ MAX_ORDINAL_LEVELS = 10  # an ordinal response with more distinct values is refu
 
 # A source's license as `sources.yaml` or its CRAN DESCRIPTION states it, verbatim -> the
 # registry's vocabulary. A string not listed refuses the merge, so a new spelling is classified
-# on sight (ADR 0003).
+# on sight.
 LICENSES = {
     'CC0 1.0 Universal': 'CC0-1.0',
     'https://spdx.org/licenses/CC0-1.0.html': 'CC0-1.0',
