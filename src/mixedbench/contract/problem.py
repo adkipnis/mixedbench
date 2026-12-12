@@ -52,9 +52,9 @@ import pandas as pd
 from mixedbench.registry.row import Row, parts
 
 # =====================================================================================
-# the problem
+# the problem's records
 # =====================================================================================
-# what `build` returns or raises, and the records a problem holds
+# the constants, aliases and records the problem and its builder share
 CONTRACT = int(version('mixedbench').partition('.')[0])  # the package's major version
 Regime = Literal['full', 'rows', 'groups', 'reveal']
 DEALT = ('rows', 'groups', 'reveal')  # the regimes dealt into folds, a table column each
@@ -72,8 +72,174 @@ FAMILY = {
     'binomial': ('binomial', 'logit'),
     'ordinal': ('cumulative', 'logit'),
 }
+Coded = dict[str, dict[str, pd.Series]]  # the coded columns of each covariate or interaction
+TOLERANCE = 1e-7  # R's qr default, which lme4's rank check passes on
 
 
+@dataclass(frozen=True)
+class Prior:
+    distribution: str  # brms's name: normal, student_t (a half-t on sd and sigma), lkj
+    parameters: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class Scale:
+    mean: float
+    sd: float  # the sample standard deviation, as R's `scale` computes it
+
+
+@dataclass(frozen=True)
+class Dimensions:
+    """A problem's sizes over its kept rows and the factors the five-level rule leaves.
+    A per-factor size is a tuple in `factors` order."""
+
+    n: int  # rows
+    d: int  # design columns, `Intercept` included
+    grouping: Grouping
+    m: tuple[int, ...]  # groups
+    q: tuple[int, ...]  # random effects per group: the intercept and the slopes' coded columns
+    n_i_min: tuple[int, ...]  # rows of the smallest group
+    n_i_max: tuple[int, ...]  # rows of the largest group
+
+
+class Refused(Exception):
+    """The contract does not cover the row. `reason` says why."""
+
+    def __init__(self, id: str, reason: str) -> None:
+        super().__init__(f'{id}: {reason}')
+        self.reason = reason
+
+
+# =====================================================================================
+# the rules shared with the pipeline
+# =====================================================================================
+# the pipeline uses these rules too, so its design widths, coded columns and factor
+# relations match the builds
+def column_kind(values: pd.Series) -> tuple[str, int | str]:
+    """Returns a column's kind and optionally its level count k."""
+    distinct = values.dropna().nunique()
+    dtype = values.dtype
+    categorical = isinstance(dtype, pd.CategoricalDtype)
+    if categorical and dtype.ordered:
+        return 'ordered', distinct
+    if distinct == 2:
+        return 'binary', 2
+    if categorical or pd.api.types.is_string_dtype(dtype):
+        return 'categorical', distinct
+    return 'continuous', ''
+
+
+def count_width(kind: str, levels: int | str) -> int:
+    """Returns the design columns `code_covariate` codes a covariate of the kind into."""
+    if kind in ('categorical', 'ordered'):
+        return levels - 1
+    return 1
+
+
+def code_covariate(values: pd.Series) -> dict[str, pd.Series]:
+    """Returns a covariate's design columns:
+    - A continuous covariate stays raw.
+    - A binary one becomes 0/1.
+    - Any other becomes treatment contrasts `<column>[<level>]`.
+    The first loaded level is used as the reference."""
+    column = values.name
+    kind, _ = column_kind(values)
+    if kind == 'continuous':
+        return {column: values.astype(float)}
+    loaded = _order_levels(values)
+    if kind == 'binary':
+        return {column: (values != loaded[0]).astype(float)}
+    contrasts = {}
+    for level in loaded[1:]:
+        contrasts[f'{column}[{level}]'] = (values == level).astype(float)
+    return contrasts
+
+
+def _order_levels(values: pd.Series) -> tuple:
+    """Returns the loaded level order.
+    A plain column orders as the loader orders a declared one."""
+    if not isinstance(values.dtype, pd.CategoricalDtype):
+        values = values.astype('category')
+    return tuple(values.cat.remove_unused_categories().cat.categories)
+
+
+def drop_aliased(coded: Coded, rows: int) -> tuple[Coded, tuple[str, ...]]:
+    """Drops each coded column that `Intercept` and the columns kept before it span over the
+    rows, and lists it, as lme4 drops the columns of a rank-deficient model matrix."""
+    # R's qr, as lme4 calls it, moves a column to the end when the norm it keeps beyond the
+    # columns before it falls under the tolerance times its own (LINPACK's dqrdc2).
+    # The kept columns' orthonormal basis grows by Gram-Schmidt, run twice per column
+    # (Giraud, Langou and Rozložník 2005), so a column costs one pass over the basis.
+    width = 1 + sum(len(columns) for columns in coded.values())  # with `Intercept`
+    basis = np.empty((rows, min(rows, width)), order='F')  # (n, d) at most
+    basis[:, 0] = 1 / math.sqrt(rows)  # `Intercept`
+    k = 1  # the columns kept so far
+    kept = {}
+    dropped = []
+    for term, columns in coded.items():
+        kept[term] = {}
+        for name, column in columns.items():
+            values = column.to_numpy(dtype=float)
+            residual = values
+            for _ in range(2):
+                spanned = basis[:, :k]
+                weights = spanned.T @ residual  # (k,)
+                residual = residual - spanned @ weights
+            norm = np.linalg.norm(residual)
+            if norm <= TOLERANCE * np.linalg.norm(values):
+                dropped.append(name)
+            else:
+                kept[term][name] = column
+                basis[:, k] = residual / norm
+                k += 1
+    return kept, tuple(dropped)
+
+
+def find_holders(table: pd.DataFrame, a: str, b: str) -> list[str]:
+    """The factors whose groups hold whole groups of the other: none when the two cross,
+    both when they partition the rows alike."""
+    levels = table[[a, b]].drop_duplicates()
+    holders = []
+    if _has_one_parent(levels, b, a):
+        holders.append(a)
+    if _has_one_parent(levels, a, b):
+        holders.append(b)
+    return holders
+
+
+def _has_one_parent(levels: pd.DataFrame, child: str, parent: str) -> bool:
+    parents = levels.groupby(child, observed=True)[parent].nunique()
+    return bool(parents.max() == 1)
+
+
+def classify_relation(table: pd.DataFrame, factors: tuple[str, ...]) -> Grouping:
+    """A pair is nested when every group of one factor lies in one group of the other."""
+    if len(factors) == 1:
+        return 'single'
+    nested = {bool(find_holders(table, a, b)) for a, b in combinations(factors, 2)}
+    if nested == {True}:
+        return 'nested'
+    if nested == {False}:
+        return 'crossed'
+    return 'mixed'
+
+
+def with_composites(table: pd.DataFrame, factors: tuple[str, ...]) -> pd.DataFrame:
+    """Adds each composite factor `a:b` as a column that joins its parts' levels."""
+    composites = {}
+    for factor in factors:
+        columns = parts(factor)
+        if len(columns) > 1:
+            composite = table[columns[0]].astype(str)
+            for part in columns[1:]:
+                composite = composite + ':' + table[part].astype(str)  # missing stays missing
+            composites[factor] = composite
+    return table.assign(**composites)
+
+
+# =====================================================================================
+# the problem
+# =====================================================================================
 @dataclass(frozen=True)
 class Problem:
     id: str  # <source>/<object>/<model_index>
@@ -228,40 +394,6 @@ class Problem:
         )
 
 
-@dataclass(frozen=True)
-class Prior:
-    distribution: str  # brms's name: normal, student_t (a half-t on sd and sigma), lkj
-    parameters: tuple[float, ...]
-
-
-@dataclass(frozen=True)
-class Scale:
-    mean: float
-    sd: float  # the sample standard deviation, as R's `scale` computes it
-
-
-@dataclass(frozen=True)
-class Dimensions:
-    """A problem's sizes over its kept rows and the factors the five-level rule leaves.
-    A per-factor size is a tuple in `factors` order."""
-
-    n: int  # rows
-    d: int  # design columns, `Intercept` included
-    grouping: Grouping
-    m: tuple[int, ...]  # groups
-    q: tuple[int, ...]  # random effects per group: the intercept and the slopes' coded columns
-    n_i_min: tuple[int, ...]  # rows of the smallest group
-    n_i_max: tuple[int, ...]  # rows of the largest group
-
-
-class Refused(Exception):
-    """The contract does not cover the row. `reason` says why."""
-
-    def __init__(self, id: str, reason: str) -> None:
-        super().__init__(f'{id}: {reason}')
-        self.reason = reason
-
-
 def _mark_seen_rows(
     table: pd.DataFrame, regime: Regime, fold: int, level: int = 0, replication: int = 0
 ) -> pd.Series:
@@ -307,10 +439,7 @@ def _split_interaction(column: str, coded: list[str]) -> tuple[str, ...]:
 # =====================================================================================
 # the builder
 # =====================================================================================
-# the pipeline behind `Problem.build`, one step per rule of the contract
-Coded = dict[str, dict[str, pd.Series]]  # the coded columns of each covariate or interaction
-
-
+# the steps behind `Problem.build`, one per rule of the contract
 class _Builder:
     CENSORED = ('cox', 'weibull')
     # the prior on the standardized scale, one per brms class
@@ -673,135 +802,3 @@ class _Builder:
             if term.factor == factor:
                 names += [f'sd[{slope}|{factor}]' for slope in coded[term.covariate]]
         return names
-
-
-# =====================================================================================
-# the rules shared with the survey
-# =====================================================================================
-# the survey uses these rules too, so its design widths, coded columns and factor relations
-# match the builds
-
-
-def column_kind(values: pd.Series) -> tuple[str, int | str]:
-    """Returns a column's kind and optionally its level count k."""
-    distinct = values.dropna().nunique()
-    dtype = values.dtype
-    categorical = isinstance(dtype, pd.CategoricalDtype)
-    if categorical and dtype.ordered:
-        return 'ordered', distinct
-    if distinct == 2:
-        return 'binary', 2
-    if categorical or pd.api.types.is_string_dtype(dtype):
-        return 'categorical', distinct
-    return 'continuous', ''
-
-
-def count_width(kind: str, levels: int | str) -> int:
-    """Returns the design columns `code_covariate` codes a covariate of the kind into."""
-    if kind in ('categorical', 'ordered'):
-        return levels - 1
-    return 1
-
-
-def code_covariate(values: pd.Series) -> dict[str, pd.Series]:
-    """Returns a covariate's design columns:
-    - A continuous covariate stays raw.
-    - A binary one becomes 0/1.
-    - Any other becomes treatment contrasts `<column>[<level>]`.
-    The first loaded level is used as the reference."""
-    column = values.name
-    kind, _ = column_kind(values)
-    if kind == 'continuous':
-        return {column: values.astype(float)}
-    loaded = _order_levels(values)
-    if kind == 'binary':
-        return {column: (values != loaded[0]).astype(float)}
-    contrasts = {}
-    for level in loaded[1:]:
-        contrasts[f'{column}[{level}]'] = (values == level).astype(float)
-    return contrasts
-
-
-def _order_levels(values: pd.Series) -> tuple:
-    """Returns the loaded level order.
-    A plain column orders as the loader orders a declared one."""
-    if not isinstance(values.dtype, pd.CategoricalDtype):
-        values = values.astype('category')
-    return tuple(values.cat.remove_unused_categories().cat.categories)
-
-
-TOLERANCE = 1e-7  # R's qr default, which lme4's rank check passes on
-
-
-def drop_aliased(coded: Coded, rows: int) -> tuple[Coded, tuple[str, ...]]:
-    """Drops each coded column that `Intercept` and the columns kept before it span over the
-    rows, and lists it, as lme4 drops the columns of a rank-deficient model matrix."""
-    # R's qr, as lme4 calls it, moves a column to the end when the norm it keeps beyond the
-    # columns before it falls under the tolerance times its own (LINPACK's dqrdc2).
-    # The kept columns' orthonormal basis grows by Gram-Schmidt, run twice per column
-    # (Giraud, Langou and Rozložník 2005), so a column costs one pass over the basis.
-    width = 1 + sum(len(columns) for columns in coded.values())  # with `Intercept`
-    basis = np.empty((rows, min(rows, width)), order='F')  # (n, d) at most
-    basis[:, 0] = 1 / math.sqrt(rows)  # `Intercept`
-    k = 1  # the columns kept so far
-    kept = {}
-    dropped = []
-    for term, columns in coded.items():
-        kept[term] = {}
-        for name, column in columns.items():
-            values = column.to_numpy(dtype=float)
-            residual = values
-            for _ in range(2):
-                spanned = basis[:, :k]
-                weights = spanned.T @ residual  # (k,)
-                residual = residual - spanned @ weights
-            norm = np.linalg.norm(residual)
-            if norm <= TOLERANCE * np.linalg.norm(values):
-                dropped.append(name)
-            else:
-                kept[term][name] = column
-                basis[:, k] = residual / norm
-                k += 1
-    return kept, tuple(dropped)
-
-
-def classify_relation(table: pd.DataFrame, factors: tuple[str, ...]) -> Grouping:
-    """A pair is nested when every group of one factor lies in one group of the other."""
-    if len(factors) == 1:
-        return 'single'
-    nested = {bool(find_holders(table, a, b)) for a, b in combinations(factors, 2)}
-    if nested == {True}:
-        return 'nested'
-    if nested == {False}:
-        return 'crossed'
-    return 'mixed'
-
-
-def find_holders(table: pd.DataFrame, a: str, b: str) -> list[str]:
-    """The factors whose groups hold whole groups of the other: none when the two cross,
-    both when they partition the rows alike."""
-    levels = table[[a, b]].drop_duplicates()
-    holders = []
-    if _has_one_parent(levels, b, a):
-        holders.append(a)
-    if _has_one_parent(levels, a, b):
-        holders.append(b)
-    return holders
-
-
-def _has_one_parent(levels: pd.DataFrame, child: str, parent: str) -> bool:
-    parents = levels.groupby(child, observed=True)[parent].nunique()
-    return bool(parents.max() == 1)
-
-
-def with_composites(table: pd.DataFrame, factors: tuple[str, ...]) -> pd.DataFrame:
-    """Adds each composite factor `a:b` as a column that joins its parts' levels."""
-    composites = {}
-    for factor in factors:
-        columns = parts(factor)
-        if len(columns) > 1:
-            composite = table[columns[0]].astype(str)
-            for part in columns[1:]:
-                composite = composite + ':' + table[part].astype(str)  # missing stays missing
-            composites[factor] = composite
-    return table.assign(**composites)
