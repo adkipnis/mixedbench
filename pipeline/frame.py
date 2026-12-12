@@ -1,6 +1,5 @@
-"""The frame of the dimension survey: `sources.yaml` read into labeled pinned sources with
-their tier and cap, in frame order. Documented for humans in `docs/registry.md`; the pull and the
-merge both read it."""
+"""frame.py reads the frame: `sources.yaml`'s pinned sources, labeled, with their tier and their
+license key, in frame order. `docs/registry.md` documents the file."""
 
 from __future__ import annotations
 
@@ -19,9 +18,7 @@ Key = tuple[str, str]  # (source label, object name)
 class Frame:
     tiers: dict[str, str]  # label -> tier
     sources: dict[str, Source]  # label -> pinned source
-    caps: dict[str, int | None]  # label -> most objects read from it, None for all of them
     licenses: dict[str, str]  # label -> its `license:` key, verbatim, where it has one
-    seed: int  # of the per-source draw where a source exceeds its cap
     labels: list[str]  # frame order: tier, then the order of `sources.yaml`
 
     def rank(self, key: Key) -> tuple[int, str]:
@@ -29,15 +26,14 @@ class Frame:
         return (self.labels.index(key[0]), key[1])
 
 
-def read_frame(root: Path) -> Frame:
-    file = yaml.safe_load((root / 'sources.yaml').read_text())
-    tiers, sources, caps, licenses = {}, {}, {}, {}
+def read_frame(registry_dir: Path) -> Frame:
+    file = yaml.safe_load((registry_dir / 'sources.yaml').read_text())
+    tiers, sources, licenses = {}, {}, {}
     for tier, entries in file['tiers'].items():
-        for label, entry in (entries or {}).items():
+        for label, entry in entries.items():
             tiers[label] = tier
             sources[label] = registry.source(label, entry)
-            caps[label] = entry.get('cap')
             if 'license' in entry:
                 licenses[label] = entry['license']
     labels = sorted(tiers, key=lambda label: TIERS.index(tiers[label]))
-    return Frame(tiers, sources, caps, licenses, file['seed'], labels)
+    return Frame(tiers, sources, licenses, labels)

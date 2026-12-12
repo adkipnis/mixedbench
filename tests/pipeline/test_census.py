@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 from mixedbench.registry.row import read_csv, split_list
-from pipeline.sources import Key
+from pipeline.frame import Key
 
 ROOT = Path(__file__).resolve().parents[2]
 

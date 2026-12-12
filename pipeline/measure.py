@@ -37,7 +37,7 @@ from mixedbench.datasets import Loader
 from mixedbench.registry.row import Row, read_csv, write_csv
 from pipeline import columns, dimensions, groups, pairs, responses
 from pipeline.schema import IDENTITY
-from pipeline.sources import read_frame
+from pipeline.frame import read_frame
 
 HERE = Path(__file__).parent
 

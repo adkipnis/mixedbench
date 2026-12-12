@@ -47,7 +47,7 @@ from pipeline.schema import (
     TABLES,
     Table,
 )
-from pipeline.sources import Key, read_frame
+from pipeline.frame import Key, read_frame
 
 # =====================================================================================
 # globals

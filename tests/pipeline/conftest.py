@@ -155,7 +155,6 @@ def scratch_merger(registry: Path, survey: Path) -> Merger:
         PENS_URL: cran_tarball('pens', PENS_LICENSE, pd.read_csv(FIXTURES / 'herds.csv'), 'herds'),
     }
     sources = {
-        'seed': 0,
         'tiers': {
             'D': {
                 'herds': {

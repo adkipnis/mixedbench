@@ -23,7 +23,7 @@ from pipeline.columns import COLUMN_STATISTICS
 from pipeline.flat import COLUMN_TYPES, FlatPass
 from pipeline.measure import Measurer
 from pipeline.schema import CANDIDATE_COLUMNS, EXCLUDED, FLAT_RESPONSES, FLAT_VERDICTS
-from pipeline.sources import read_frame
+from pipeline.frame import read_frame
 
 # source, object, the pre-screen's verdict, the exclusion's reason and detail ('' for none)
 SURVEY = [

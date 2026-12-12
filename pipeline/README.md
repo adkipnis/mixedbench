@@ -24,7 +24,7 @@ In run order:
 The other modules serve the steps:
 
 - **`schema.py`:** the columns of the files agents write, and their allowed values.
-- **`sources.py`:** the frame, read from `sources.yaml`.
+- **`frame.py`:** the frame, read from `sources.yaml`.
 - **`copies.py`:** the pairs of registry tables that may be copies, which the merge flags.
 - **`dimensions.py`, `columns.py`, `groups.py`, `pairs.py`, `responses.py`:** one per measured file.
 - **`summarize.py`:** `quantiles.yaml` and `SUMMARY.md`, from `SUMMARY.template.md`.

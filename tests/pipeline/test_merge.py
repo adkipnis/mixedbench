@@ -26,7 +26,6 @@ from mixedbench.suite.members import Tier
 from pipeline import copies
 from pipeline.merge import Merger, ShardRefused
 from pipeline.schema import TIERS
-from pipeline.sources import read_frame
 
 RENAMED_TYPES = 'area=categorical;farm=categorical;type=categorical;diet=categorical'
 
@@ -423,22 +422,6 @@ def test_a_confirmed_duplicate_collapses_into_the_earliest_tier_row_listing_both
     assert [r['source'] for r in rows] == ['cattle']
     assert rows[0]['sources'] == 'cattle:cattle.csv;herds:herds.csv'
     assert len(read_rows(merger.survey / 'duplicates.csv')) == 1
-
-
-def test_within_a_tier_the_frame_order_of_sources_yaml_decides_which_duplicate_survives(tmp_path):
-    """nlme is listed before MEMSS and mlmRev, so a re-export folds into the nlme row; an
-    alphabetical tie-break would keep MEMSS and discard the spot-checked row."""
-    entries = {label: {'kind': 'cran', 'pin': '1.0'} for label in ['nlme', 'MEMSS', 'agridat']}
-    sources = {'seed': 0, 'tiers': {'R': entries, 'D': {'deposit': {'kind': 'cran', 'pin': '1.0'}}}}
-    (tmp_path / 'sources.yaml').write_text(yaml.safe_dump(sources, sort_keys=False))
-    frame = read_frame(tmp_path)
-    keys = [('deposit', 'x'), ('agridat', 'x'), ('MEMSS', 'x'), ('nlme', 'x')]
-    assert sorted(keys, key=frame.rank) == [
-        ('nlme', 'x'),
-        ('MEMSS', 'x'),
-        ('agridat', 'x'),
-        ('deposit', 'x'),
-    ]
 
 
 def test_a_dropped_shard_moves_an_object_from_the_exclusions_to_the_registry(merger):

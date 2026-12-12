@@ -36,7 +36,7 @@ from mixedbench.frequentist import Fit, fit
 from mixedbench.registry.installed import Preparations
 from mixedbench.registry.row import Row, parts, write_csv
 from pipeline.schema import IDENTITY
-from pipeline.sources import read_frame
+from pipeline.frame import read_frame
 
 HERE = Path(__file__).parent
 

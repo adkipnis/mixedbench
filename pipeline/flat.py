@@ -32,7 +32,7 @@ from pipeline.columns import COLUMN_STATISTICS, measure_max_abs_rho, measure_sha
 from pipeline.dimensions import compute_condition_index
 from pipeline.responses import MARGINAL_COLUMNS, code_response, measure_response
 from pipeline.schema import FLAT_RESPONSES, FLAT_VERDICTS, Table
-from pipeline.sources import read_frame
+from pipeline.frame import read_frame
 
 HERE = Path(__file__).parent
 
