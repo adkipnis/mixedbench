@@ -17,6 +17,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from hypothesis import HealthCheck, given, settings
+from hypothesis import example as hypothesis_example  # `example` is the fixture of the git archive
 from hypothesis import strategies as st
 from mixedbench.datasets import readers
 
@@ -492,22 +493,18 @@ def read_scores(route: str, scores: Sequence[str], dir: Path) -> list[float]:
     return list(table['Scores'][: len(scores)])
 
 
-@pytest.mark.parametrize('route', TEXT_ROUTES)
-def test_text_floats_read_as_python_float_on_every_text_path(route, tmp_path):
-    """Each pandas text reader converts on its own: the C engine, the python engine that sniffs
-    the separator, and read_fwf."""
-    assert read_scores(route, SCORES, tmp_path) == [float(text) for text in SCORES]
-
-
 DOUBLES = st.floats(allow_nan=False, allow_infinity=False, allow_subnormal=False)
 
 
 @pytest.mark.parametrize('route', TEXT_ROUTES)
 @given(values=st.lists(DOUBLES, min_size=1, max_size=20))
+@hypothesis_example(values=[float(text) for text in SCORES])
 @settings(deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 def test_any_double_reads_back_unchanged_on_every_text_path(route, values, tmp_path):
     """repr() writes the shortest text that float() reads back as the same double;
-    a reader that rounds correctly reads it back too."""
+    a reader that rounds correctly reads it back too.
+    Each pandas text reader converts on its own: the C engine, the python engine that sniffs
+    the separator, and read_fwf."""
     scores = [repr(value) for value in values]
     assert read_scores(route, scores, tmp_path) == values
 
