@@ -4,7 +4,7 @@ A source is public data at one version:
 a CRAN package, a GitHub repository at a revision, or a file at a URL with its sha256.
 It is downloaded once into the cache and checked against its pin on every load, without R.
 With a manifest, only the file holding an object is fetched and read, against its own sha256;
-without one (the survey), every data file of the source is enumerated.
+without one (the pipeline's merge), every data file of the source is enumerated.
 The formats are readers.py's; the loader stacks a wide table by the stack a registry row
 declares, reads the row's missing codes as missing and applies its column types.
 
@@ -14,7 +14,7 @@ a pinned Source
 -> the download from the first URL that answers (verified)     _urls, _download
 -> its tree (the source's files on disk)                       tree
 -> the files holding data                                      _fetch_file | _files
--> every object of those files as a table (by name)            readers.read
+-> every object of those files as a table (by name)            _read_file
 -> one object, a wide one stacked, as a typed table            load, _stacked, _uncoded
 """
 
@@ -45,14 +45,19 @@ from mixedbench.datasets import readers
 CRAN = 'https://cloud.r-project.org/src/contrib'
 R_SOURCES = 'https://cloud.r-project.org/src/base'
 ARCHIVES = ('.zip', '.tar.gz')
+TRIES = 5  # of a download that a burst limit, a server error, a stall or other bytes failed
+WAIT = 10  # seconds between tries, unless the server names its own
 # intermediate certificates a server leaves out of its chain
 TLS = ssl.create_default_context()
 TLS.load_verify_locations(Path(__file__).parent / 'intermediates.pem')
 
 
 def fetch(url: str) -> bytes | None:
+    """Returns the URL's bytes, or None where the server has no such file.
+    A burst limit, a server error or a stalled read is tried again, up to TRIES times."""
     req = urllib.request.Request(url, headers={'User-Agent': 'mixedbench'})
-    for attempt in range(5):
+    for attempt in range(TRIES):
+        last = attempt == TRIES - 1
         try:
             with urllib.request.urlopen(req, timeout=120, context=TLS) as r:
                 return r.read()
@@ -62,13 +67,13 @@ def fetch(url: str) -> bytes | None:
             # a burst limit (429, or OSF's 403) or a server error passes,
             # e.g. Cloudflare's 522 for a slow origin
             passing = e.code in (403, 429) or e.code >= 500
-            if not passing or attempt == 4:
+            if not passing or last:
                 raise
-            time.sleep(int(e.headers.get('Retry-After', 10)))
+            time.sleep(int(e.headers.get('Retry-After', WAIT)))
         except TimeoutError:  # OSF stalls a read in a burst
-            if attempt == 4:
+            if last:
                 raise
-            time.sleep(10)
+            time.sleep(WAIT)
 
 
 # =====================================================================================
@@ -204,9 +209,9 @@ class Loader:
         so one bad download would fail its source until the cache is deleted."""
         # a host serves other bytes now and then (highstat.com to a CI runner),
         # so a mismatch is asked again as `fetch` asks again after a 429
-        for attempt in range(5):
+        for attempt in range(TRIES):
             if attempt > 0:
-                time.sleep(10)
+                time.sleep(WAIT)
             data = self._fetch_first(source, urls)
             if checksum is None:
                 return data
@@ -274,18 +279,17 @@ class Loader:
 
     def _read(self, source: Source) -> dict[str, tuple[DataObject, pd.DataFrame | None]]:
         """Parsed once per source: pyreadr is slow on factors,
-        and a survey merge asks for a table several times."""
+        and a merge asks for a table several times."""
         if source not in self._tables:
             self._tables[source] = self._parse(source)
         return self._tables[source]
 
     def _parse(self, source: Source) -> dict[str, tuple[DataObject, pd.DataFrame | None]]:
         tree = self.tree(source)
-        cran = source.kind == 'cran'
         objects = {}
         for file in self._files(source, tree):
             label = file.relative_to(tree).as_posix()
-            tables, reader = readers.read(file, label, layout=source.layout, cran=cran)
+            tables, reader = self._read_file(source, file, label)
             for name, table in tables.items():
                 shape = (None, None)
                 if table is not None:
@@ -308,6 +312,13 @@ class Loader:
         files = [f for f in candidates if f.is_file() and readers.is_data(f, cran=cran)]
         return sorted(files)
 
+    @staticmethod
+    def _read_file(
+        source: Source, file: Path, label: str
+    ) -> tuple[dict[str, pd.DataFrame | None], readers.Reader]:
+        """Reads every object of one of the source's files, as the source's kind and layout say."""
+        return readers.read(file, label, layout=source.layout, cran=source.kind == 'cran')
+
     # ------------------------------------------------------------------------------------------
     # name -> file -> typed table
     # ------------------------------------------------------------------------------------------
@@ -328,7 +339,7 @@ class Loader:
         if stack is not None:
             table = self._stacked(table, stack)
         table = self._uncoded(table, missing or {})
-        return table.assign(**self._declared(table, types or {}))
+        return self._declared(table, types or {})
 
     def _object(self, source: Source, name: str) -> tuple[str, pd.DataFrame | None]:
         if self.manifest is None:
@@ -337,7 +348,7 @@ class Loader:
         row = self.manifest[source, name]
         file = self._fetch_file(source, row)
         self._verify(file, row.sha256)
-        tables, _ = readers.read(file, row.file, layout=source.layout, cran=source.kind == 'cran')
+        tables, _ = self._read_file(source, file, row.file)
         return row.file, tables[name]
 
     def _fetch_file(self, source: Source, row: ManifestRow) -> Path:
@@ -391,12 +402,11 @@ class Loader:
         return uncoded
 
     @staticmethod
-    def _declared(
-        table: pd.DataFrame, types: Mapping[str, ColumnType | Levels]
-    ) -> dict[str, pd.Series]:
-        """What a format cannot carry: column types for text and Excel,
+    def _declared(table: pd.DataFrame, types: Mapping[str, ColumnType | Levels]) -> pd.DataFrame:
+        """The table with what a format cannot carry: column types for text and Excel,
         the order pyreadr drops from an R factor, the level order of a text column."""
-        declared = {}
+        # replaced by item assignment, since `DataFrame.assign` takes no column named `self`
+        declared = table.copy(deep=False)
         for column, kind in types.items():
             if kind == 'continuous':
                 declared[column] = readers.numbers(table[column])
