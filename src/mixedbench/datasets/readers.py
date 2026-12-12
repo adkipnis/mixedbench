@@ -4,18 +4,19 @@ An R file goes through pyreadr (with R's level order restored)
 or through the pure-Python rdata where librdata rejects it (_RFile).
 A file in a CRAN package's data/ folder is read by utils::data()'s rules (_DataFolder).
 Base R's data/*.R files are read by the deparse reader.
-Every other format goes through pandas (PandasFile, JsonFile):
+Every other format goes through pandas (_PandasFile, _JsonFile):
 one table per file, named by its label, or one per data sheet of a workbook.
 The R routes agree on pyreadr's types, so a table is the same whichever reader made it:
 an integer int32 (float where it holds NA), a logical bool, a factor in R's level order.
 An object that is no table is kept by name as None, so a source still lists it.
+A column is set by item assignment, since `DataFrame.assign` takes no column named `self`.
 
 pipeline:
 ---------
 a file in a source's tree
 -> data, not documentation                               is_data
 -> its format family, by suffix and folder               read
--> every object of the file as a table (by name)         _RFile | _DataFolder | PandasFile .read
+-> every object of the file as a table (by name)         _RFile | _DataFolder | _PandasFile .read
 """
 
 from __future__ import annotations
@@ -54,35 +55,59 @@ Reader = Literal['pyreadr', 'rdata', 'pandas', 'deparse']
 
 
 # =====================================================================================
-# helpers
+# which files hold data
 # =====================================================================================
-# the three calls the loader makes, and the name helpers shared with the survey.
-def read(
-    file: Path, label: str, *, layout: tuple[str, ...] | None = None, cran: bool = False
-) -> tuple[dict[str, pd.DataFrame | None], Reader]:
-    """The file's objects as tables, by name, and the reader that read them."""
-    if file.suffix.lower() in R_FILES:
-        return _RFile.read(file)
-    if cran:
-        return _DataFolder.read(file)
-    return PandasFile.read(file, label, layout), 'pandas'
-
-
+# what the loader enumerates in a source, and what documents it
 def is_data(file: Path, *, cran: bool = False) -> bool:
     """What utils::data() reads in a CRAN package's data/ folder, elsewhere what R or pandas
     read less documentation, and never Stan initial values or a zip's resource forks."""
     readable = R_FILES | TABLE_FILES
     if cran:
         readable = R_FILES | DATA_FILES
-    if bare(file, cran=cran).suffix not in readable:
+    if _bare(file, cran=cran).suffix not in readable:
         return False
     if file.name.endswith('.init.json') or '__MACOSX' in file.parts:
         return False
     if cran:
         return True
-    return not is_doc(file) and not _describes_sibling(file)
+    return not _is_doc(file) and not _describes_sibling(file)
 
 
+def _bare(file: Path, *, cran: bool = False) -> Path:
+    """The file's name without its `.zip` or `.gz` wrapper (`radon.json.zip`, `apnea.tsv.gz`),
+    in a CRAN package's data/ folder also without the `.bz2` or `.xz` utils::data() reads
+    around a text table: the suffix says how to read it, the stem what documents it."""
+    name = file.name.lower().removesuffix('.zip').removesuffix('.gz')
+    unwrapped = name.removesuffix('.bz2').removesuffix('.xz')
+    if cran and Path(unwrapped).suffix in TEXT_DATA_FILES:
+        name = unwrapped
+    return Path(name)
+
+
+def _is_doc(file: Path) -> bool:
+    """Markdown and reST, a `.txt` named like documentation (`codebook.txt`),
+    and a suffix-less file in capitals (`README`, `LICENSE`), but no dotfile."""
+    suffix = file.suffix.lower()
+    if suffix in ('.md', '.rst'):
+        return True
+    if suffix == '.txt':
+        return any(stem in file.stem.lower() for stem in DOC_STEMS)
+    return suffix == '' and file.name.isupper()
+
+
+def _describes_sibling(file: Path) -> bool:
+    """A `.txt` named after a data file of another format beside it
+    (`lead.txt` beside `lead.dta`) describes that file."""
+    if file.suffix.lower() != '.txt':
+        return False
+    siblings = [f for f in file.parent.iterdir() if f.is_file() and f != file]
+    return any(_bare(f).stem == file.stem.lower() for f in siblings)
+
+
+# =====================================================================================
+# text
+# =====================================================================================
+# the parsing every text reader shares, and the numbers the loader's declared types use
 def numbers(values: pd.Series) -> pd.Series:
     """Text as numbers, typed as pd.to_numeric types them,
     a float by Python's float(), which rounds correctly on every platform."""
@@ -107,38 +132,9 @@ def _read_fixed_width(file: Path, **options) -> pd.DataFrame:
     table = pd.read_fwf(file, **options)
     floats = table.columns[table.dtypes == 'float64']
     text = pd.read_fwf(file, **options, dtype={column: str for column in floats})
-    return table.assign(**{column: numbers(text[column]) for column in floats})
-
-
-def is_doc(file: Path) -> bool:
-    """Markdown and reST, a `.txt` named like documentation (`codebook.txt`),
-    and a suffix-less file in capitals (`README`, `LICENSE`), but no dotfile."""
-    suffix = file.suffix.lower()
-    if suffix in ('.md', '.rst'):
-        return True
-    if suffix == '.txt':
-        return any(stem in file.stem.lower() for stem in DOC_STEMS)
-    return suffix == '' and file.name.isupper()
-
-
-def _describes_sibling(file: Path) -> bool:
-    """A `.txt` named after a data file of another format beside it
-    (`lead.txt` beside `lead.dta`) describes that file."""
-    if file.suffix.lower() != '.txt':
-        return False
-    siblings = [f for f in file.parent.iterdir() if f.is_file() and f != file]
-    return any(bare(f).stem == file.stem.lower() for f in siblings)
-
-
-def bare(file: Path, *, cran: bool = False) -> Path:
-    """The file's name without its `.zip` or `.gz` wrapper (`radon.json.zip`, `apnea.tsv.gz`),
-    in a CRAN package's data/ folder also without the `.bz2` or `.xz` utils::data() reads
-    around a text table: the suffix says how to read it, the stem what documents it."""
-    name = file.name.lower().removesuffix('.zip').removesuffix('.gz')
-    unwrapped = name.removesuffix('.bz2').removesuffix('.xz')
-    if cran and Path(unwrapped).suffix in TEXT_DATA_FILES:
-        name = unwrapped
-    return Path(name)
+    for column in floats:
+        table[column] = numbers(text[column])
+    return table
 
 
 # =====================================================================================
@@ -190,12 +186,12 @@ class _RFile:
     @staticmethod
     def _numbers_as_float(table: pd.DataFrame) -> pd.DataFrame:
         """An object column of ints and NaN, pyreadr's R integer vector with NA, becomes float."""
-        numbers = {}
+        typed = table.copy(deep=False)  # the columns are replaced, never written into
         for column in table.columns[table.dtypes == object]:
             present = table[column].dropna()
             if present.map(lambda v: isinstance(v, (int, float))).all():
-                numbers[column] = pd.to_numeric(table[column])
-        return table.assign(**numbers)
+                typed[column] = pd.to_numeric(table[column])
+        return typed
 
     @staticmethod
     def _rdata(path: Path) -> dict[str, pd.DataFrame | None]:
@@ -272,7 +268,7 @@ class _DataFolder:
     def _read_table(file: Path) -> dict[str, pd.DataFrame | None]:
         """read.table(header = TRUE, as.is = FALSE), with `sep = ';'` for a `.csv`.
         Levels sort by code point, as R sorts them in the C locale, not by ICU collation."""
-        unwrapped = bare(file, cran=True)
+        unwrapped = _bare(file, cran=True)
         sep = r'\s+'
         if unwrapped.suffix == '.csv':
             sep = ';'
@@ -280,13 +276,13 @@ class _DataFolder:
         table = _read_csv(file, **options)
         # data() reads BTdata.tab.gz as BTdata: the bare stem's length, in the file name's case
         stem = file.name[: len(unwrapped.stem)]
-        return {stem: table.assign(**_DataFolder._type_convert(table))}
+        return {stem: _DataFolder._type_convert(table)}
 
     @staticmethod
-    def _type_convert(table: pd.DataFrame) -> dict[str, pd.Series]:
+    def _type_convert(table: pd.DataFrame) -> pd.DataFrame:
         """R's type.convert on the columns pandas read: integers int32 (float where they hold NA),
         logicals and factors as R types them."""
-        converted = {}
+        converted = table.copy(deep=False)  # the columns are replaced, never written into
         for column in table.columns[table.dtypes == 'int64']:
             converted[column] = table[column].astype('int32')
         for column in table.columns[table.dtypes.map(pd.api.types.is_string_dtype)]:
@@ -306,9 +302,76 @@ class _DataFolder:
 
 
 # =====================================================================================
+# JSON files
+# =====================================================================================
+class _JsonFile:
+    """A .json or .json.zip file: JSON records, or a Stan data dict as the table of its
+    observations."""
+
+    # ------------------------------------------------------------------------------------------
+    # file -> dict -> observations -> table
+    # ------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def read(file: Path) -> pd.DataFrame | None:
+        data = _JsonFile._unwrap(file)
+        content = json.loads(data)
+        if not isinstance(content, dict):
+            return pd.read_json(io.BytesIO(data), precise_float=True)
+        return _JsonFile._observations(content)
+
+    @staticmethod
+    def _unwrap(file: Path) -> bytes:
+        if file.suffix.lower() != '.zip':
+            return file.read_bytes()
+        with zipfile.ZipFile(file) as z:
+            member = z.namelist()[0]
+            return z.read(member)
+
+    @staticmethod
+    def _observations(content: dict) -> pd.DataFrame | None:
+        """The arrays of the modal length are the columns, a dict without arrays no table.
+        Scalars, arrays of another length and of three or more dimensions are no columns."""
+        n = _JsonFile._observation_length(content)
+        if n is None:
+            return None
+        columns = {}
+        for name, value in content.items():
+            if not isinstance(value, list) or len(value) != n:
+                continue
+            depth = _JsonFile._depth(value)
+            if depth > 2:
+                continue
+            if depth == 2:  # a matrix, one row per observation, as numbered columns
+                for k in range(len(value[0])):
+                    columns[f'{name}_{k + 1}'] = [row[k] for row in value]
+            else:
+                columns[name] = value
+        return pd.DataFrame(columns)
+
+    @staticmethod
+    def _observation_length(content: dict) -> int | None:
+        """The modal length of the dict's arrays, a Stan data dict's number of observations.
+        A tie goes to the longer length, since observations outnumber groups."""
+        lengths = Counter(len(value) for value in content.values() if isinstance(value, list))
+        if not lengths:
+            return None
+        return max(lengths, key=lambda length: (lengths[length], length))
+
+    @staticmethod
+    def _depth(value: list) -> int:
+        """Dimensions of a nested array: 1 for a vector, 2 for a matrix, and so on."""
+        depth = 0
+        while isinstance(value, list):
+            depth += 1
+            value = value[0] if value else None
+        return depth
+
+
+# =====================================================================================
 # pandas files
 # =====================================================================================
-class PandasFile:
+class _PandasFile:
     """Any other file, through pandas: one table named by its label,
     or one per data sheet of a workbook."""
 
@@ -324,33 +387,30 @@ class PandasFile:
         file: Path, label: str, layout: tuple[str, ...] | None
     ) -> dict[str, pd.DataFrame | None]:
         """`layout` declares the columns of a headerless text file."""
-        if bare(file).suffix in ('.xlsx', '.xls'):
-            return PandasFile._read_workbook(file, label)
+        if _bare(file).suffix in ('.xlsx', '.xls'):
+            return _PandasFile._read_workbook(file, label)
         if layout is not None:
-            return {label: PandasFile._read_layout(file, layout)}
-        return {label: PandasFile._read_by_extension(file)}
+            return {label: _PandasFile._read_layout(file, layout)}
+        return {label: _PandasFile._read_by_extension(file)}
 
     @staticmethod
     def _read_workbook(file: Path, label: str) -> dict[str, pd.DataFrame | None]:
         """One object per data sheet, `<label>!<sheet>`, a workbook of one data sheet the file.
         Sheets named like documentation (`Contents`) and empty ones (`Sheet2`) are none."""
         sheets = pd.read_excel(file, sheet_name=None)
-        data = []
-        for name, table in sheets.items():
-            if not PandasFile.is_note_sheet(name) and len(table):
-                data.append(name)
         objects = {}
-        for name in data:
-            key = f'{label}!{name}'
-            if len(data) == 1:
-                key = label
-            # names stripped as in text files
-            objects[key] = sheets[name].rename(columns=lambda c: str(c).strip())
+        for name, table in sheets.items():
+            if not _PandasFile._is_note_sheet(name) and len(table):
+                # names stripped as in text files
+                objects[f'{label}!{name}'] = table.rename(columns=lambda c: str(c).strip())
+        if len(objects) == 1:
+            (table,) = objects.values()
+            return {label: table}
         return objects
 
     @staticmethod
-    def is_note_sheet(name: str) -> bool:
-        return any(stem in name.lower() for stem in PandasFile.NOTE_SHEETS)
+    def _is_note_sheet(name: str) -> bool:
+        return any(stem in name.lower() for stem in _PandasFile.NOTE_SHEETS)
 
     @staticmethod
     def _read_layout(file: Path, layout: tuple[str, ...]) -> pd.DataFrame:
@@ -369,18 +429,18 @@ class PandasFile:
 
     @staticmethod
     def _read_by_extension(file: Path) -> pd.DataFrame | None:
-        suffix = bare(file).suffix
+        suffix = _bare(file).suffix
         if suffix == '.json':
-            return JsonFile.read(file)
+            return _JsonFile.read(file)
         if suffix == '.dta':
-            return PandasFile._read_stata(file)
+            return _PandasFile._read_stata(file)
         if suffix == '.sav':
-            return PandasFile._read_spss(file)
+            return _PandasFile._read_spss(file)
         if suffix == '.arrow':
             return pd.read_feather(file)
         if suffix in ('.pq', '.parquet'):
             return pd.read_parquet(file)
-        return PandasFile._read_delimited(file)
+        return _PandasFile._read_delimited(file)
 
     @staticmethod
     def _read_stata(file: Path) -> pd.DataFrame:
@@ -398,13 +458,12 @@ class PandasFile:
         """Value labels that cover every value of a column make it a categorical in code order.
         Labels on a scale's extremes alone (`lowest`, `highest`) leave it numeric."""
         table, meta = pyreadstat.read_sav(str(file))
-        labeled = {}
         for column, labels in meta.variable_value_labels.items():
             present = set(table[column].dropna())
             if present <= set(labels):  # pandas would make every value a category
                 levels = [labels[code] for code in sorted(labels)]
-                labeled[column] = pd.Categorical(table[column].map(labels), categories=levels)
-        return table.assign(**labeled)
+                table[column] = pd.Categorical(table[column].map(labels), categories=levels)
+        return table
 
     @staticmethod
     def _read_delimited(file: Path) -> pd.DataFrame | None:
@@ -412,7 +471,7 @@ class PandasFile:
         ones. A `#` banner above the table is skipped, and what does not parse is no table."""
         # undecodable bytes (a latin-1 degree sign) replaced, a byte-order mark dropped
         options = {'encoding': 'utf-8-sig', 'encoding_errors': 'replace'}
-        lines, header = PandasFile.banner(file)
+        banner, header = _PandasFile._read_banner(file)
         sep = r'\s+'  # columns aligned with runs of spaces
         if any(mark in header for mark in ',;\t|'):
             # what pandas' python engine sniffs (sep=None), read by the C engine in one pass;
@@ -422,33 +481,33 @@ class PandasFile:
         if ';' in header:  # R's write.csv2 writes decimal commas
             decimal = ','
         try:  # pandas opens a `.gz` itself
-            table = _read_csv(file, sep=sep, skiprows=len(lines), **options)
+            table = _read_csv(file, sep=sep, skiprows=banner, **options)
         except pd.errors.ParserError:
             return None
-        return PandasFile._tidy_text(table, decimal)
+        return _PandasFile._tidy_text(table, decimal)
 
     @staticmethod
-    def banner(file: Path) -> tuple[list[str], str]:
-        """The lines starting with `#` that open the file, and the header line after them."""
+    def _read_banner(file: Path) -> tuple[int, str]:
+        """Returns the count of lines starting with `#` that open the file, and the header line
+        after them."""
         opener = open
         if file.suffix.lower() == '.gz':
             opener = gzip.open
-        lines = []
+        banner = 0
         # text mode ends a line at `\r` too, as classic Mac OS wrote them; the header keeps its
         # line ending, as the line pandas' sniffer reads does
         with opener(file, 'rt', encoding='utf-8', errors='replace', newline='') as f:
             for line in f:
                 if not line.startswith('#'):
-                    return lines, line
-                lines.append(line.rstrip())
-        return lines, ''
+                    return banner, line
+                banner += 1
+        return banner, ''
 
     @staticmethod
     def _tidy_text(table: pd.DataFrame, decimal: str) -> pd.DataFrame:
         """Padded names and fields (`NA       `) stripped,
         so that a column of numbers with `NA` is numeric with missing values."""
         table = table.rename(columns=lambda name: str(name).strip())
-        tidy = {}
         for column in table.columns[table.dtypes.map(pd.api.types.is_string_dtype)]:
             if pd.api.types.infer_dtype(table[column]) == 'boolean':  # TRUE, FALSE and NA
                 continue
@@ -457,76 +516,19 @@ class PandasFile:
             parsed = pd.to_numeric(points, errors='coerce')
             if parsed.notna().sum() == values.notna().sum():  # every present value a number
                 values = numbers(points)
-            tidy[column] = values
-        return table.assign(**tidy)
+            table[column] = values
+        return table
 
 
 # =====================================================================================
-# JSON files
+# the reader of a file
 # =====================================================================================
-class JsonFile:
-    """A .json or .json.zip file: JSON records, or a Stan data dict as the table of its
-    observations."""
-
-    # ------------------------------------------------------------------------------------------
-    # file -> dict -> observations -> table
-    # ------------------------------------------------------------------------------------------
-
-    @staticmethod
-    def read(file: Path) -> pd.DataFrame | None:
-        data = JsonFile.unwrap(file)
-        content = json.loads(data)
-        if not isinstance(content, dict):
-            return pd.read_json(io.BytesIO(data), precise_float=True)
-        return JsonFile._observations(content)
-
-    @staticmethod
-    def unwrap(file: Path) -> bytes:
-        if file.suffix.lower() != '.zip':
-            return file.read_bytes()
-        with zipfile.ZipFile(file) as z:
-            member = z.namelist()[0]
-            return z.read(member)
-
-    @staticmethod
-    def _observations(content: dict) -> pd.DataFrame | None:
-        """The arrays of the modal length are the columns, a dict without arrays no table.
-        Scalars, arrays of another length and of three or more dimensions are no columns."""
-        n = JsonFile.observation_length(content)
-        if n is None:
-            return None
-        columns = {}
-        for name, value in content.items():
-            if not isinstance(value, list) or len(value) != n:
-                continue
-            depth = JsonFile.array_depth(value)
-            if depth > 2:
-                continue
-            if depth == 2:  # a matrix, one row per observation, as numbered columns
-                for k in range(len(value[0])):
-                    columns[f'{name}_{k + 1}'] = [row[k] for row in value]
-            else:
-                columns[name] = value
-        return pd.DataFrame(columns)
-
-    @staticmethod
-    def observation_length(content: dict) -> int | None:
-        """The modal length of the dict's arrays, a Stan data dict's number of observations.
-        A tie goes to the longer length, since observations outnumber groups."""
-        lengths = Counter(len(value) for value in content.values() if isinstance(value, list))
-        if not lengths:
-            return None
-        return max(lengths, key=lambda length: (lengths[length], length))
-
-    @staticmethod
-    def array_depth(value: list) -> int:
-        """Dimensions of a nested array: 1 for a vector, 2 for a matrix, and so on."""
-        return len(JsonFile.array_shape(value))
-
-    @staticmethod
-    def array_shape(value: list) -> list[int]:
-        shape = []
-        while isinstance(value, list):
-            shape.append(len(value))
-            value = value[0] if value else None
-        return shape
+def read(
+    file: Path, label: str, *, layout: tuple[str, ...] | None = None, cran: bool = False
+) -> tuple[dict[str, pd.DataFrame | None], Reader]:
+    """The file's objects as tables, by name, and the reader that read them."""
+    if file.suffix.lower() in R_FILES:
+        return _RFile.read(file)
+    if cran:
+        return _DataFolder.read(file)
+    return _PandasFile.read(file, label, layout), 'pandas'
