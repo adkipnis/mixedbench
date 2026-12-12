@@ -5,7 +5,7 @@ pipeline:
 ---------
 a measurer
 -> the rows that observe the column and the factor  measure_column_groups
--> the share of absent group × level cells          Measurer.measure_empty_cells
+-> the share of absent group × level cells          measure_empty_cells
 -> the between-group share                          measure_between_group_share
 -> the size-mean rank correlation                   measure_size_rho
 -> the spread of the within-group spreads           measure_within_sd_cv
@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 from pipeline.columns import code_column
 from pipeline.schema import IDENTITY
+from pipeline.utils import measure_empty_cells
 
 if TYPE_CHECKING:  # only a type: measure.py imports this module
     from pipeline.measure import Measurer
@@ -57,7 +58,7 @@ def measure_column_groups(measurer: Measurer, column: str, grouping_factor: str)
     groups = table.loc[both, grouping_factor]
     statistics = {}
     if kind != 'continuous':
-        absent = measurer.measure_empty_cells(table.loc[both, [grouping_factor, column]])
+        absent = measure_empty_cells(table.loc[both, [grouping_factor, column]])
         statistics['absent_level_share'] = absent
     if kind == 'categorical':
         return statistics

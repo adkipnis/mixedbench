@@ -28,6 +28,7 @@ The other modules serve the steps:
 - **`copies.py`:** the pairs of registry tables that may be copies, which the merge flags.
 - **`dimensions.py`, `columns.py`, `groups.py`, `pairs.py`, `responses.py`:** one per measured file.
 - **`summarize.py`:** `quantiles.yaml` and `SUMMARY.md`, from `SUMMARY.template.md`.
+- **`utils.py`:** the helpers that several measured files share.
 
 ## Unreleased files
 

@@ -1,8 +1,7 @@
 """measure.py runs the measurement pass: the dimension survey's numbers that no agent types,
 measured on each registry row's loaded table and written to the five measured files.
 The Measurer holds what the five share: the loaded rows, those with a response,
-the covariate columns with their types, each grouping factor's group-level columns
-and the empty cells of two columns' levels.
+the covariate columns with their types and each grouping factor's group-level columns.
 
 pipeline:
 ---------
@@ -67,14 +66,6 @@ class Measurer:
                 c for c in self.column_names if grouped[c].nunique().max() <= 1
             ]
         return group_level
-
-    @staticmethod
-    def measure_empty_cells(pairs: pd.DataFrame) -> float:
-        """The share of the two columns' level × level cells that hold no row."""
-        cells = pairs.dropna().drop_duplicates()
-        first, second = cells.columns
-        m, k = cells[first].nunique(), cells[second].nunique()
-        return round(1 - len(cells) / (m * k), 4)
 
 
 # =====================================================================================

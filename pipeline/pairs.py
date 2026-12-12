@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from mixedbench.contract import find_holders
 from pipeline.schema import IDENTITY
+from pipeline.utils import measure_empty_cells
 
 if TYPE_CHECKING:  # only a type: measure.py imports this module
     from pipeline.measure import Measurer
@@ -42,7 +43,7 @@ def measure_pair(measurer: Measurer, a: str, b: str) -> dict:
     """A nested pair's superior, blank when each holds the other; a crossed pair's empty cells."""
     holders = find_holders(measurer.table, a, b)
     if not holders:
-        empty = measurer.measure_empty_cells(measurer.table[[a, b]])
+        empty = measure_empty_cells(measurer.table[[a, b]])
         return {'relation': 'crossed', 'empty_cell_share': empty}
     if len(holders) == 2:
         return {'relation': 'nested'}
