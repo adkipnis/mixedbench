@@ -198,6 +198,6 @@ def test_no_condition_index_where_the_contract_builds_no_problem(herds, rows):
 def test_a_condition_index_is_at_least_one(table):
     """Whatever the columns, the largest singular value is at least the smallest."""
     documented = GENERATED | {'covariates': 'x;o'}
-    dimensions = measured_dimensions(table, documented)
+    measured = measured_dimensions(table, documented)
     for condition in ('condition_doc', 'condition_all'):
-        assert (dimensions[condition].dropna() >= 1).all(), condition
+        assert (measured[condition].dropna() >= 1).all(), condition

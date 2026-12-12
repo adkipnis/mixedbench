@@ -68,22 +68,24 @@ def test_the_measure_pass_writes_a_dimension_row_per_factor_and_a_column_row_per
     (#18)."""
     merger.merge(FIXTURES / 'registry_herds.csv')
     run_measure(merger)
-    dimensions = read_rows(merger.registry / 'dimensions.csv')
-    assert [(r['model_index'], r['factor'], r['n_groups'], r['relation']) for r in dimensions] == [
+    dimension_rows = read_rows(merger.registry / 'dimensions.csv')
+    assert [
+        (r['model_index'], r['factor'], r['n_groups'], r['relation']) for r in dimension_rows
+    ] == [
         ('1', 'region', '3', 'nested'),
         ('1', 'herd', '5', 'nested'),
         ('2', 'herd', '5', 'single'),
     ]
-    assert dimensions[0]['tier'] == 'D' and dimensions[0]['alpha'] == '65.0'
-    columns = read_rows(merger.registry / 'columns.csv')
-    assert [(r['model_index'], r['column'], r['type']) for r in columns][:5] == [
+    assert dimension_rows[0]['tier'] == 'D' and dimension_rows[0]['alpha'] == '65.0'
+    column_rows = read_rows(merger.registry / 'columns.csv')
+    assert [(r['model_index'], r['column'], r['type']) for r in column_rows][:5] == [
         ('1', 'breed', 'categorical'),
         ('1', 'feed', 'categorical'),
         ('1', 'parity', 'ordered'),  # declared in the shard: pyreadr drops R's ordering
         ('1', 'sick', 'binary'),
         ('2', 'region', 'categorical'),
     ]
-    assert len(columns) == 10
+    assert len(column_rows) == 10
 
 
 def test_the_measure_pass_writes_the_released_headers_and_a_left_out_statistic_as_blank(merger):
@@ -103,9 +105,9 @@ def test_the_measure_pass_writes_the_released_headers_and_a_left_out_statistic_a
         'empty_cell_share',
     ]  # fmt: skip
     assert pairs[0]['empty_cell_share'] == ''
-    columns = list(read_rows(merger.registry / 'dimensions.csv')[0])
-    after = columns.index('d_all') + 1
-    assert columns[after : after + 2] == ['condition_doc', 'condition_all']
+    header = list(read_rows(merger.registry / 'dimensions.csv')[0])
+    after = header.index('d_all') + 1
+    assert header[after : after + 2] == ['condition_doc', 'condition_all']
 
 
 def merged_herds(merger) -> Measurement:

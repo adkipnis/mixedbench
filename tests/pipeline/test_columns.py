@@ -123,8 +123,8 @@ def test_unique_and_rare_level_shares(herds, rows):
     smallest held by three rows; sick has two, five rows ill; parity, an integer, has four
     distinct values and no levels; ordered, its smallest level holds a 4 once. A categorical's
     unused level holds no row and is not its rarest."""
-    columns = measured_columns(herds, rows[1])
-    shares = columns[['unique_share', 'rare_level_share']]
+    measured = measured_columns(herds, rows[1])
+    shares = measured[['unique_share', 'rare_level_share']]
     assert shares.loc['weight', 'unique_share'] == 1
     assert pd.isna(shares.loc['weight', 'rare_level_share'])
     assert tuple(shares.loc['breed']) == (0.2857, 0.2143)
@@ -181,12 +181,12 @@ def gappy_columns(draw: st.DrawFn) -> pd.DataFrame:
     pattern = st.lists(st.booleans(), min_size=n, max_size=n)
     shared = [[True] * n, draw(pattern), draw(pattern)]
     value = st.one_of(st.integers(0, 3).map(float), rounded_floats())
-    columns = {}
+    drawn = {}
     for k in range(draw(st.integers(1, 6))):
         observed = draw(st.one_of(st.sampled_from(shared), pattern))
         values = draw(st.lists(value, min_size=n, max_size=n))
-        columns[f'c{k}'] = pd.Series(values).where(pd.Series(observed))
-    return pd.DataFrame(columns)
+        drawn[f'c{k}'] = pd.Series(values).where(pd.Series(observed))
+    return pd.DataFrame(drawn)
 
 
 def _pandas_max_abs_rho(table: pd.DataFrame) -> pd.Series:
@@ -211,9 +211,9 @@ def test_max_abs_rho_is_pandas_pairwise_spearman_whatever_the_gaps(table):
 def test_shares_and_correlations_lie_in_the_unit_interval_and_no_level_is_above_its_share(table):
     """Whatever the column, a share and an absolute correlation lie in [0, 1] or are blank, and
     the rarest of K levels holds at most 1/K of the rows."""
-    columns = measured_columns(table, GENERATED)
+    measured = measured_columns(table, GENERATED)
     for share in SHARES:
-        values = columns[share].dropna()
+        values = measured[share].dropna()
         assert values.between(0, 1).all(), share
-    levelled = columns.dropna(subset='rare_level_share')
+    levelled = measured.dropna(subset='rare_level_share')
     assert (levelled['rare_level_share'] <= 1 / levelled['K'].astype(int) + 1e-4).all()

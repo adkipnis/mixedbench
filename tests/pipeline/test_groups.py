@@ -168,10 +168,10 @@ def group_level_tables(draw: st.DrawFn) -> pd.DataFrame:
     m = draw(st.integers(2, 12))
     values = draw(st.lists(st.integers(-1000, 1000), min_size=m, max_size=m, unique=True))
     sizes = draw(st.lists(st.integers(2, 6), min_size=m, max_size=m))
-    groups = np.repeat(np.arange(m), sizes)
+    labels = np.repeat(np.arange(m), sizes)
     return pd.DataFrame({
-        'y': np.arange(len(groups), dtype=float),
-        'g': groups.astype(str),
+        'y': np.arange(len(labels), dtype=float),
+        'g': labels.astype(str),
         'x': np.repeat(values, sizes).astype(float),
     })  # fmt: skip
 
@@ -190,7 +190,7 @@ def test_white_noise_lies_within_groups(seed):
     2 / (k (k − 1) (m − 1)), gives the adjusted share a standard error of 0.013, so 0.1 is eight
     of them. The unadjusted η² would lie near (m − 1) / (n − 1) ≈ 1/3."""
     rng = np.random.default_rng(seed)
-    groups = np.repeat(np.arange(2000), 3)
-    noise = pd.DataFrame({'y': np.zeros(len(groups)), 'g': groups.astype(str), 'x': rng.normal(size=len(groups))})  # fmt: skip
+    labels = np.repeat(np.arange(2000), 3)
+    noise = pd.DataFrame({'y': np.zeros(len(labels)), 'g': labels.astype(str), 'x': rng.normal(size=len(labels))})  # fmt: skip
     share = measured_column_factors(noise, GENERATED).loc[('x', 'g'), 'between_group_share']
     assert abs(share) < 0.1
