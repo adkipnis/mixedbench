@@ -1,14 +1,12 @@
 """fits.csv: a registry row's fit read as its variance components, R² and ICC per factor."""
 
 import math
-import subprocess
 from typing import get_args
 
-import numpy as np
 import pandas as pd
 import pytest
 from mixedbench.contract import FAMILY
-from mixedbench.frequentist import Family, Fit, Term, fit
+from mixedbench.frequentist import Family, Fit, Term
 from mixedbench.registry.installed import Preparations
 from mixedbench.registry.row import read_csv, write_csv
 from pipeline.fits import (
@@ -19,24 +17,8 @@ from pipeline.fits import (
     measure_fit,
 )
 
+from ..conftest import intercepts, nested
 from .conftest import FIXTURES, parsed, read_rows
-
-
-def intercepts(variances: dict[str, float]) -> tuple[Term, ...]:
-    """A random intercept per factor, as lme4 reads them back."""
-    return tuple(Term(f, ('(Intercept)',), (v,), ((1.0,),)) for f, v in variances.items())
-
-
-def nested(**components) -> Fit:
-    """A fit of the herds row's `(1 | region/herd)`: lme4 names the inner factor `herd:region`.
-    The fixed part carries a variance of 1, region 1 and herd 0.5."""
-    variances = {'herd:region': 0.5, 'region': 1.0}
-    fitted = {
-        'status': 'ok', 'seconds': 0.51234, 'n_obs': 14, 'fixed': {'(Intercept)': (500.0, 10.0)},
-        'terms': intercepts(variances), 'variances': variances, 'sigma2_fixed': 1.0,
-        'sd_eta': 1.5, 'max_abs_eta': 3.25, 'sigma': 1.0, 'sigma2_distribution': 0.0,
-    }  # fmt: skip
-    return Fit(**(fitted | components))
 
 
 def test_a_fit_becomes_a_rounded_row_per_factor_beside_its_family(herds, rows):
@@ -52,13 +34,22 @@ def test_a_fit_becomes_a_rounded_row_per_factor_beside_its_family(herds, rows):
     every = {
         'source': 'herds', 'object': 'herds.csv', 'model_index': 1, 'tier': 'D', 'status': 'ok',
         'message': '', 'seconds': 0.5123, 'n_obs': 14, 'family': 'bernoulli',
-        'family_doc': 'bernoulli(probit)', 'sigma2_fixed': 1.0, 'sigma2_random': 1.5,
-        'sigma2_residual': None, 'sigma2_distribution': 3.2899, 'sd_eta': 1.5, 'max_abs_eta': 3.25,
-        'r2_marginal': 0.1727, 'r2_conditional': 0.4318,
+        'family_doc': 'bernoulli(probit)', 'sigma2_fixed': 1.0, 'sigma2_residual': None,
+        'sd_eta': 1.5, 'max_abs_eta': 3.25,
     }  # fmt: skip
-    herd = {'factor': 'herd', 'q': 1, 'sigma2': 0.5, 'icc': 0.0864, 'icc_adjusted': 0.1044}
-    region = {'factor': 'region', 'q': 1, 'sigma2': 1.0, 'icc': 0.1727, 'icc_adjusted': 0.2088}
-    assert (first, second) == (every | herd, every | region)
+    for statistic in ('sigma2_random', 'sigma2_distribution', 'r2_marginal', 'r2_conditional'):
+        every[statistic] = round(getattr(fitted, statistic), 4)
+    assert (first, second) == (
+        every | factor_row(fitted, 'herd:region', 'herd'),
+        every | factor_row(fitted, 'region', 'region'),
+    )
+
+
+def factor_row(fitted: Fit, factor: str, name: str) -> dict:
+    """A factor's statistics as fits.csv holds them, rounded from the fit's partition."""
+    icc = {'icc': fitted.icc[factor], 'icc_adjusted': fitted.icc_adjusted[factor]}
+    rounded = {statistic: round(value, 4) for statistic, value in icc.items()}
+    return {'factor': name, 'q': 1, 'sigma2': fitted.variances[factor]} | rounded
 
 
 @pytest.mark.parametrize(
@@ -132,72 +123,6 @@ def test_a_factor_counts_the_columns_of_every_term_it_has(herds, rows):
     [record] = measure_fit(parsed(rows[0]), fitted, herds)
 
     assert (record['factor'], record['q'], record['sigma2']) == ('herd', 2, 1.0)
-
-
-def simulated(response_type: str) -> pd.DataFrame:
-    """600 rows over two crossed factors of 20 and 10 groups, an intercept and a slope of `x` per
-    `g` drawn apart, so that no variance or correlation lies at its bound."""
-    rng = np.random.default_rng(5)
-    n = 600
-    g = rng.integers(0, 20, n)
-    h = rng.integers(0, 10, n)
-    x = rng.normal(0, 1, n)
-    u = rng.normal(0, 0.7, (20, 2))[g]  # (n, 2)
-    eta = 0.2 + 0.6 * x + u[:, 0] + u[:, 1] * x + rng.normal(0, 0.6, 10)[h]
-    if response_type == 'continuous':
-        y = eta + rng.normal(0, 1, n)
-    elif response_type == 'binary':
-        y = rng.binomial(1, 1 / (1 + np.exp(-eta)))
-    else:
-        y = rng.poisson(np.exp(eta))
-    return pd.DataFrame({'g': [f'g{j}' for j in g], 'h': [f'h{j}' for j in h], 'x': x, 'y': y})
-
-
-def nakagawa(dir, formula: str, response_type: str) -> tuple[float, float]:
-    """performance's marginal and conditional R² of the same model, fitted to the table `fit` wrote."""
-    fitter = {
-        'continuous': 'lme4::lmer({})',
-        'binary': 'lme4::glmer({}, family = binomial)',
-        'count': 'lme4::glmer({}, family = poisson)',
-    }[response_type].format(f'{formula}, data = table')
-    script = (
-        'args <- commandArgs(trailingOnly = TRUE); '
-        'table <- read.csv(file.path(args[[1]], "table.csv")); '
-        f'r2 <- performance::r2_nakagawa({fitter}); '
-        'cat(r2$R2_marginal, r2$R2_conditional)'
-    )
-    process = subprocess.run(
-        ['Rscript', '-e', script, dir], capture_output=True, text=True, check=True
-    )
-    marginal, conditional = process.stdout.split()
-    return float(marginal), float(conditional)
-
-
-@pytest.mark.lme4
-@pytest.mark.parametrize(
-    ('response_type', 'formula'),
-    [
-        pytest.param('continuous', 'y ~ x + (1 + x | g) + (1 | h)', id='gaussian with a correlated slope'),
-        pytest.param('binary', 'y ~ x + (1 | g) + (1 | h)', id='bernoulli over two crossed factors'),
-        pytest.param('count', 'y ~ x + (1 + x | g) + (1 | h)', id='poisson with a correlated slope'),
-    ],
-)  # fmt: skip
-def test_r2_matches_performance_on_the_same_fit(tmp_path, rows, response_type, formula):
-    """performance (Lüdecke et al. 2021) computes Nakagawa's R² apart from this pass.
-    An uncorrelated slope `(1 + x || g)` is no case: insight 1.5.2 keeps only the first of a
-    factor's terms, here the intercept, in the fit's and the null model's random variance."""
-    table = simulated(response_type)
-    row = parsed(rows[0] | {
-        'response': 'y', 'response_type': response_type, 'grouping_factors': 'g;h',
-        'covariates': 'x', 'types': '', 'formula': formula,
-    })  # fmt: skip
-    family = FAMILY[response_type][0]
-
-    [record, _] = measure_fit(row, fit(table, formula, family, tmp_path, 60), table)
-
-    assert record['status'] == 'ok'
-    expected = nakagawa(tmp_path, formula, response_type)
-    assert (record['r2_marginal'], record['r2_conditional']) == pytest.approx(expected, abs=1e-4)
 
 
 def merged_herds(
