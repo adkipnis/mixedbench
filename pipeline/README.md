@@ -16,7 +16,7 @@ In run order:
 | merge | `uv run python -m pipeline.merge shards/<table>_<label>.csv ...` | `registry.csv`, `excluded.csv`, `manifest.csv`, `duplicates.csv`, `dropped.csv`, `flat_verdicts.csv`, `flat_responses.csv` |
 | fits | `sbatch pipeline/fits.sbatch`, then `uv run python -m pipeline.fits collect` | `fits.csv` |
 | measure | `sbatch pipeline/measure.sbatch`, then `uv run python -m pipeline.measure collect` | the measured files, `quantiles.yaml`, `SUMMARY.md` |
-| flat | `uv run python -m pipeline.flat measure` | `flat.csv`, `flat_columns.csv`, `flat_response_statistics.csv`, `quantiles.yaml`, `SUMMARY.md` |
+| flat | `uv run python -m pipeline.flat` | `flat.csv`, `flat_columns.csv`, `flat_response_statistics.csv`, `quantiles.yaml`, `SUMMARY.md` |
 | admit | `uv run python -m pipeline.admit` | `suite/1.1/candidates.csv`, `suite/1.1/refused.csv` |
 | drive | `sbatch pipeline/drive.sbatch`, then `uv run python -m pipeline.drive collect` and `freeze` | `suite/1.1/references.csv`, `suite/1.1/problems.csv` |
 | fetch | `uv run python -m pipeline.fetch`, weekly in CI | an issue per failing source |

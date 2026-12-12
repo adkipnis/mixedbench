@@ -6,7 +6,7 @@ design docs, not the envelope itself.
 
 How to read the tables:
 
-- Every number is filled from the measured files by `measure.py` or `flat.py measure`; edit
+- Every number is filled from the measured files by `measure.py` or `flat.py`; edit
   `SUMMARY.template.md`, never this file.
 - Quantiles are observed values, never interpolated: below the median the nearest value at
   or below the level, from the median on the nearest value at or above it.

@@ -1,7 +1,8 @@
-"""The flat module at its seams: the merged files and `flat_screen.csv` in; the frame and the two
-flat files out; the measurer on hand-made tables."""
+"""The flat module at its seams: the merged files and `flat_screen.csv` in; the frame and the
+flat files out; a table's measures on hand-made tables."""
 
 from pathlib import Path
+from typing import get_args
 
 import pandas as pd
 import pytest
@@ -15,18 +16,18 @@ from conftest import (
     scratch_merger,
     serve_plots,
 )
-from mixedbench.contract import column_kind
+from mixedbench.contract import Kind, column_kind
 from mixedbench.datasets import Loader
 from mixedbench.registry.row import write_csv
 from pipeline import dimensions
 from pipeline.columns import COLUMN_STATISTICS
-from pipeline.flat import COLUMN_TYPES, FlatPass
+from pipeline.flat import FLAT_COLUMNS, FlatSample, derive_frame, measure_table
+from pipeline.frame import read_frame
 from pipeline.measure import Measurer
 from pipeline.schema import CANDIDATE_COLUMNS, EXCLUDED, FLAT_RESPONSES, FLAT_VERDICTS
-from pipeline.frame import read_frame
 
 # source, object, the pre-screen's verdict, the exclusion's reason and detail ('' for none)
-SURVEY = [
+OBJECTS = [
     ('pens', 'grouped', 'pass', '', ''),
     ('pens', 'read', 'pass', 'no grouping structure', 'one row per school'),
     ('pens', 'unique', 'no repeated column', 'no grouping structure', 'no repeated column'),
@@ -38,43 +39,43 @@ SURVEY = [
 
 
 @pytest.fixture
-def flat(tmp_path: Path) -> FlatPass:
-    """A flat pass over the scratch registry and survey of the merge's tests."""
+def flat(tmp_path: Path) -> FlatSample:
+    """The flat sample over the scratch registry of the merge's tests."""
     merger = scratch_merger(tmp_path)
-    return FlatPass(merger.registry, merger.registry, loader=merger.loader)
+    return FlatSample(merger.registry, loader=merger.loader)
 
 
-def write_survey(flat: FlatPass, survey: list[tuple[str, str, str, str, str]]) -> None:
+def write_frame(flat: FlatSample, objects: list[tuple[str, str, str, str, str]]) -> None:
     """The objects as rows of `candidates.csv` and, where excluded, `excluded.csv`, and the
     frame's tables as rows of `flat_screen.csv`."""
     tiers = read_frame(flat.registry).tiers
     candidates, excluded = [], []
-    for source, object, screen, reason, detail in survey:
+    for source, object, screen, reason, detail in objects:
         tier = tiers[source]
         candidates.append({'tier': tier, 'source': source, 'object': object, 'screen': screen, 'capped': 'no'})  # fmt: skip
         if reason != '':
             excluded.append({'source': source, 'tier': tier, 'object': object, 'reason': reason, 'detail': detail})  # fmt: skip
     candidates = pd.DataFrame(candidates).reindex(columns=CANDIDATE_COLUMNS, fill_value='')
-    write_csv(candidates, flat.survey / 'candidates.csv')
+    write_csv(candidates, flat.registry / 'candidates.csv')
     write_csv(pd.DataFrame(excluded, columns=EXCLUDED.columns), flat.registry / 'excluded.csv')
-    write_screen(flat, flat.derive_frame())
+    write_screen(flat, derive_frame(flat.registry))
 
 
-def write_screen(flat: FlatPass, tables: pd.DataFrame) -> None:
+def write_screen(flat: FlatSample, tables: pd.DataFrame) -> None:
     """`flat_screen.csv` over the given frame tables as the screen left it, those in `FLAGGED`
     flagged."""
     flagged = tables['object'].isin(FLAGGED).map({True: 'yes', False: 'no'})
     screen = tables[['source', 'object', 'tier', 'stratum']].assign(
         words='', id_columns='', integer_columns='', flagged=flagged
     )
-    write_csv(screen, flat.survey / 'flat_screen.csv')
+    write_csv(screen, flat.registry / 'flat_screen.csv')
 
 
 def test_the_frame_holds_the_read_and_the_prescreened_tables_filed_no_grouping_structure(flat):
     """The frame is derived from the merged files, never a hand list, so a re-filed table leaves
     it at the next run; the other screens' tables cannot be measured."""
-    write_survey(flat, SURVEY)
-    frame = flat.derive_frame()
+    write_frame(flat, OBJECTS)
+    frame = derive_frame(flat.registry)
     assert list(zip(frame['object'], frame['stratum'])) == [
         ('read', 'read'),
         ('unique', 'prescreened'),
@@ -85,11 +86,17 @@ def test_the_frame_holds_the_read_and_the_prescreened_tables_filed_no_grouping_s
 MODEL_2_COLUMNS = ['region', 'breed', 'feed', 'parity', 'weight', 'sick']
 
 
-def test_a_flat_columns_statistics_equal_the_registrys_for_the_same_column(flat, herds, rows):
+def measure_flat(table: pd.DataFrame) -> tuple[dict, list[dict]]:
+    """A table measured as the flat sample measures one without a response."""
+    column_types = {c: column_kind(table[c]) for c in table.columns}
+    return measure_table(table, column_types)
+
+
+def test_a_flat_columns_statistics_equal_the_registrys_for_the_same_column(herds, rows):
     """One home per statistic: cut to model 2's covariate columns, the herds table is a flat
     table whose every column statistic equals the number columns.csv holds under model 2,
     whose response is observed on every row."""
-    _, measured = flat.measure_table(herds[MODEL_2_COLUMNS])
+    _, measured = measure_flat(herds[MODEL_2_COLUMNS])
     statistics = ['type', 'K', 'missing_share', *COLUMN_STATISTICS]
     flat_columns = pd.DataFrame(measured).set_index('column').reindex(columns=statistics)
     registry = measured_columns(herds, rows[1])[statistics]
@@ -109,27 +116,27 @@ def _weigh_pounds(table: pd.DataFrame) -> pd.Series:
     ],
 )
 def test_a_flat_tables_design_statistics_equal_the_registrys_over_the_same_columns(
-    flat, herds, rows, extra
+    herds, rows, extra
 ):
     """d_all and condition_all count and code every measured column as dimensions.csv does,
     the design centered as the contract centers it and a column the columns before it span
     dropped as the contract drops it, so the cut table gives model 2's."""
     table = herds.assign(**extra)
-    measured, _ = flat.measure_table(table[[*MODEL_2_COLUMNS, *extra]])
+    measured, _ = measure_flat(table[[*MODEL_2_COLUMNS, *extra]])
     dimension = dimensions.measure(Measurer(table, parsed(rows[1])))[0]
     assert measured['d_all'] == dimension['d_all']
     assert measured['condition_all'] == dimension['condition_all']
 
 
-def test_an_all_distinct_label_column_is_measured_but_left_out_of_the_design(flat, herds):
+def test_an_all_distinct_label_column_is_measured_but_left_out_of_the_design(herds):
     """A column of names or ids would make the design as wide as the table is long, so a
     categorical whose present values are all distinct is measured, counted and flagged, but left
     out of d_all and condition_all; its one missing name drops no row from the design."""
     cut = herds[MODEL_2_COLUMNS]
     names = [f'cow {i}' for i in range(len(cut))]
     names[0] = None
-    measured, columns = flat.measure_table(cut.assign(name=names))
-    alone, _ = flat.measure_table(cut)
+    measured, columns = measure_flat(cut.assign(name=names))
+    alone, _ = measure_flat(cut)
     assert [c['column'] for c in columns] == [*MODEL_2_COLUMNS, 'name']
     assert [c['id_column'] for c in columns] == ['no'] * len(MODEL_2_COLUMNS) + ['yes']
     assert (measured['n_id_columns'], alone['n_id_columns']) == (1, 0)
@@ -137,7 +144,7 @@ def test_an_all_distinct_label_column_is_measured_but_left_out_of_the_design(fla
     assert measured['condition_all'] == alone['condition_all']
 
 
-def test_a_flat_tables_sizes_count_every_row_and_every_column_by_its_type(flat, herds):
+def test_a_flat_tables_sizes_count_every_row_and_every_column_by_its_type(herds):
     """A flat table has no response, so n_obs counts every row, a row missing a weight too.
     The labels count among the categoricals and among the columns."""
     table = herds[MODEL_2_COLUMNS].assign(
@@ -145,19 +152,19 @@ def test_a_flat_tables_sizes_count_every_row_and_every_column_by_its_type(flat, 
         name=[f'cow {i}' for i in range(len(herds))],
     )
     table.loc[0, 'weight'] = float('nan')
-    measured, _ = flat.measure_table(table)
+    measured, _ = measure_flat(table)
     sizes = ['n_obs', 'n_columns', 'n_continuous', 'n_binary', 'n_categorical', 'n_ordered']
     assert [measured[s] for s in sizes] == [14, 7, 1, 1, 4, 1]
 
 
-def test_a_flat_table_without_a_complete_row_has_no_condition_index(flat, herds):
+def test_a_flat_table_without_a_complete_row_has_no_condition_index(herds):
     """A column missing on every row leaves no row complete in every designed column."""
     empty = pd.Categorical([None] * len(herds), categories=['low', 'high'], ordered=True)
-    measured, _ = flat.measure_table(herds[MODEL_2_COLUMNS].assign(empty=empty))
+    measured, _ = measure_flat(herds[MODEL_2_COLUMNS].assign(empty=empty))
     assert 'condition_all' not in measured
 
 
-def test_a_flat_table_wider_than_its_complete_rows_keeps_an_infinite_condition_index(flat):
+def test_a_flat_table_wider_than_its_complete_rows_keeps_an_infinite_condition_index():
     """A design whose coded columns outnumber its complete rows is singular by count, so it
     skips the drop, which takes hours on the widest flat table, 29,573 coded columns on 22,356
     rows. With the intercept, three columns over the three complete rows are four."""
@@ -166,25 +173,18 @@ def test_a_flat_table_wider_than_its_complete_rows_keeps_an_infinite_condition_i
         'b': [5.0, 3.1, 2.2, None],
         'c': [7.7, 1.4, 0.2, 3.3],
     })  # fmt: skip
-    measured, _ = flat.measure_table(table)
+    measured, _ = measure_flat(table)
     assert measured['condition_all'] == float('inf')
 
 
-def test_the_type_counts_name_every_kind_the_typing_rule_gives():
-    """flat.csv counts a table's columns per kind of `COLUMN_TYPES`, so a kind it left out would
-    go uncounted."""
-    columns = {
-        'continuous': [0.5, 1.5, 2.5],
-        'binary': ['a', 'b', 'a'],
-        'categorical': ['a', 'b', 'c'],
-        'ordered': pd.Categorical(['a', 'b', 'c'], ordered=True),
-    }
-    kinds = [column_kind(pd.Series(values))[0] for values in columns.values()]
-    assert kinds == list(COLUMN_TYPES)
+def test_flat_csv_counts_every_kind_the_typing_rule_gives():
+    """A kind of `Kind` without its count column in flat.csv would go uncounted."""
+    counts = [c for c in FLAT_COLUMNS if c.removeprefix('n_') in get_args(Kind)]
+    assert counts == [f'n_{kind}' for kind in get_args(Kind)]
 
 
 # ---------------------------------------------------------------------------------
-# the pass: the screen and the verdicts read, the sample measured into two files
+# the sample: the screen and the verdicts read, the sample measured into the flat files
 # ---------------------------------------------------------------------------------
 PLAIN = 'dose,response\n1.5,0.5\n2.5,0.7\n3.5,0.9\n'  # nothing repeats, so nothing flags
 HERDED = 'herd,dose,response\na,1.5,0.5\na,2.5,0.7\nb,3.5,0.9\n'  # a repeated id-like column
@@ -200,27 +200,27 @@ FLAGGED = ('herded.csv', 'hidden.csv', 'stored.csv', 'cows.csv')
 
 
 @pytest.fixture
-def plots(tmp_path: Path) -> FlatPass:
-    return plots_pass(tmp_path, PLOTS)
+def plots(tmp_path: Path) -> FlatSample:
+    return plots_sample(tmp_path, PLOTS)
 
 
-def plots_pass(tmp_path: Path, files: dict[str, str]) -> FlatPass:
-    """A flat pass over the scratch registry and survey with one more url source, `plots`
-    (Tier O), serving `files` from memory: every table the scratch sources pin has a repeated
-    column named like an id, so none would pass the screen unflagged."""
+def plots_sample(tmp_path: Path, files: dict[str, str]) -> FlatSample:
+    """The flat sample over the scratch registry with one more url source, `plots` (Tier O),
+    serving `files` from memory: every table the scratch sources pin has a repeated column named
+    like an id, so none would pass the screen unflagged."""
     merger = scratch_merger(tmp_path)
     entry, fetch = serve_plots(files)
     sources = yaml.safe_load((merger.registry / 'sources.yaml').read_text())
     sources['tiers']['O'] = {'plots': entry}
     (merger.registry / 'sources.yaml').write_text(yaml.safe_dump(sources, sort_keys=False))
     loader = Loader(merger.registry / 'cache', fetch=fetch)
-    return FlatPass(merger.registry, merger.registry, loader=loader)
+    return FlatSample(merger.registry, loader=loader)
 
 
-def test_the_pass_refuses_naming_every_flagged_table_without_a_verdict(plots):
+def test_the_sample_refuses_naming_every_flagged_table_without_a_verdict(plots):
     """A half-read sample never ships: a table the screen flagged waits for its second
     reading."""
-    write_survey(plots, [
+    write_frame(plots, [
         ('plots', 'plain.csv', 'pass', NO_GROUPING, 'one row per plot'),
         ('plots', 'herded.csv', 'pass', NO_GROUPING, 'one row per cow'),
         ('plots', 'stored.csv', 'pass', NO_GROUPING, 'wide: visits as columns'),
@@ -244,12 +244,12 @@ def test_the_pass_refuses_naming_every_flagged_table_without_a_verdict(plots):
         ),
     ],
 )
-def test_the_pass_refuses_naming_every_table_the_screen_and_the_frame_list_apart(
+def test_the_sample_refuses_naming_every_table_the_screen_and_the_frame_list_apart(
     plots, screened, refusal
 ):
-    """The pass reads the screen instead of recomputing it, and a merge can move a table in or
+    """The sample reads the screen instead of recomputing it, and a merge can move a table in or
     out of the frame without rerunning the screen (#286)."""
-    write_survey(plots, [
+    write_frame(plots, [
         ('plots', 'plain.csv', 'pass', NO_GROUPING, 'one row per plot'),
         ('plots', 'decided.csv', 'pass', NO_GROUPING, 'one row per plot'),
     ])  # fmt: skip
@@ -259,17 +259,19 @@ def test_the_pass_refuses_naming_every_table_the_screen_and_the_frame_list_apart
         plots.measure()
 
 
-def write_verdicts(flat: FlatPass, verdicts: list[tuple[str, str, str, str]]) -> None:
+def write_verdicts(flat: FlatSample, verdicts: list[tuple[str, str, str, str]]) -> None:
     """The verdicts as the merge leaves them in `flat_verdicts.csv`, the tier filled."""
     tiers = read_frame(flat.registry).tiers
     rows = []
     for source, object, verdict, evidence in verdicts:
         rows.append({'source': source, 'tier': tiers[source], 'object': object, 'verdict': verdict, 'evidence': evidence})  # fmt: skip
-    write_csv(pd.DataFrame(rows, columns=FLAT_VERDICTS.columns), flat.survey / 'flat_verdicts.csv')
+    write_csv(
+        pd.DataFrame(rows, columns=FLAT_VERDICTS.columns), flat.registry / 'flat_verdicts.csv'
+    )
 
 
 def write_responses(
-    flat: FlatPass,
+    flat: FlatSample,
     responses: list[tuple[str, str, str]],
     not_flat: tuple[str, ...] = (),
     types: dict[str, tuple[str, str]] = {},
@@ -284,17 +286,17 @@ def write_responses(
         default = ('', '') if response == 'none' else ('continuous', '')
         response_type, trials = types.get(object, default)
         rows.append({'source': source, 'tier': tiers[source], 'object': object, 'response': response, 'evidence': evidence, 'response_type': response_type, 'trials': trials})  # fmt: skip
-    path = flat.survey / 'flat_responses.csv'
+    path = flat.registry / 'flat_responses.csv'
     write_csv(pd.DataFrame(rows, columns=FLAT_RESPONSES.columns), path)
 
 
-def test_the_pass_refuses_naming_every_table_the_response_reading_found_not_flat_without_a_verdict(
+def test_the_sample_refuses_naming_every_table_the_response_reading_found_not_flat_without_a_verdict(
     plots,
 ):
     """The response reading finds tables not flat that the screen let through, a prescreened
     one too; its `NOT FLAT:` flags them as the screen does, so each waits for its second
     reading, and one with a verdict is decided by it."""
-    write_survey(plots, [
+    write_frame(plots, [
         ('plots', 'plain.csv', 'pass', NO_GROUPING, 'one row per plot'),
         ('plots', 'decided.csv', 'pass', NO_GROUPING, 'one row per plot'),
         ('plots', 'distinct.csv', 'no repeated column', NO_GROUPING, 'no repeated column'),
@@ -314,7 +316,7 @@ def test_a_verdict_decides_its_table_and_every_sample_table_records_how_it_got_i
     or judged `flat`, with the evidence of the reading that put it there. A verdict decides
     its table whatever the screen said, so a hand sample's correction of an unflagged table
     takes it out too."""
-    write_survey(plots, [
+    write_frame(plots, [
         ('plots', 'plain.csv', 'pass', NO_GROUPING, 'one row per plot'),
         ('plots', 'herded.csv', 'pass', NO_GROUPING, 'one row per cow'),
         ('plots', 'stored.csv', 'pass', NO_GROUPING, 'wide: visits as columns'),
@@ -341,12 +343,12 @@ def test_a_verdict_decides_its_table_and_every_sample_table_records_how_it_got_i
     ]
 
 
-def test_the_pass_writes_a_row_per_sample_table_and_a_row_per_its_column(plots):
+def test_the_sample_writes_a_row_per_sample_table_and_a_row_per_its_column(plots):
     """flat.csv keys a table by source and object, flat_columns.csv a column, in columns.csv's
     order less what a registry row's model binds. A table without a response keeps every
     column: the plain table's `response` is linear in its dose, so the design drops it and
     keeps the intercept and the centered dose, orthogonal, whose condition index is 1."""
-    write_survey(plots, [
+    write_frame(plots, [
         ('plots', 'plain.csv', 'pass', NO_GROUPING, 'one row per plot'),
         ('plots', 'distinct.csv', 'no repeated column', NO_GROUPING, 'no repeated column'),
     ])  # fmt: skip
@@ -374,8 +376,8 @@ def test_the_response_leaves_flat_columns_and_every_count_and_design_statistic_o
     response leaves both: the dose is left without a partner for max_abs_rho, and its design,
     the intercept and the standardized dose, is orthogonal, of condition index 1. Every row
     stays, the one without its response too."""
-    flat = plots_pass(tmp_path, {'gappy.csv': GAPPY})
-    write_survey(flat, [('plots', 'gappy.csv', 'pass', NO_GROUPING, 'one row per plot')])
+    flat = plots_sample(tmp_path, {'gappy.csv': GAPPY})
+    write_frame(flat, [('plots', 'gappy.csv', 'pass', NO_GROUPING, 'one row per plot')])
     write_responses(flat, [('plots', 'gappy.csv', 'response')])
 
     flat.measure()
@@ -387,7 +389,7 @@ def test_the_response_leaves_flat_columns_and_every_count_and_design_statistic_o
     assert [(c['column'], c['max_abs_rho']) for c in columns] == [('dose', '')]
 
 
-def test_the_pass_measures_each_named_response_as_responses_csv_measures_one_of_its_type(
+def test_the_sample_measures_each_named_response_as_responses_csv_measures_one_of_its_type(
     tmp_path,
 ):
     """A flat table's response is measured by its read type as a registry row's is: the herds
@@ -395,8 +397,8 @@ def test_the_pass_measures_each_named_response_as_responses_csv_measures_one_of_
     The trials stay a covariate of the flat table, ranking 0.2306 with the share, below weight's
     0.8921. A table whose response is `none` has no row."""
     cows = pd.read_csv(FIXTURES / 'herds.csv').drop(columns=['id', 'region', 'herd'])
-    flat = plots_pass(tmp_path, {'cows.csv': cows.to_csv(index=False), 'plain.csv': PLAIN})
-    write_survey(flat, [
+    flat = plots_sample(tmp_path, {'cows.csv': cows.to_csv(index=False), 'plain.csv': PLAIN})
+    write_frame(flat, [
         ('plots', 'cows.csv', 'pass', NO_GROUPING, 'one row per cow'),
         ('plots', 'plain.csv', 'pass', NO_GROUPING, 'one row per plot'),
     ])  # fmt: skip
@@ -417,11 +419,11 @@ def test_the_pass_measures_each_named_response_as_responses_csv_measures_one_of_
     ]  # fmt: skip
 
 
-def test_the_pass_refuses_naming_every_sample_table_without_a_response(plots):
+def test_the_sample_refuses_naming_every_sample_table_without_a_response(plots):
     """A response arrives by shard, so a sample table can lack one, and a blank would count as
-    named in the response check. The pass then writes nothing; the merge refused a response its
+    named in the response check. The sample then writes nothing; the merge refused a response its
     table lacks."""
-    write_survey(plots, [
+    write_frame(plots, [
         ('plots', 'plain.csv', 'pass', NO_GROUPING, 'one row per plot'),
         ('plots', 'decided.csv', 'pass', NO_GROUPING, 'one row per plot'),
         ('plots', 'distinct.csv', 'no repeated column', NO_GROUPING, 'no repeated column'),
@@ -434,10 +436,10 @@ def test_the_pass_refuses_naming_every_sample_table_without_a_response(plots):
     assert read_rows(plots.registry / 'flat.csv') == []
 
 
-def test_the_pass_refuses_naming_every_sample_table_whose_named_response_has_no_type(plots):
+def test_the_sample_refuses_naming_every_sample_table_whose_named_response_has_no_type(plots):
     """A type arrives by shard, as the typing pass added them after the responses, so a named
-    response can lack one, which the measure cannot code. The pass then writes nothing."""
-    write_survey(plots, [
+    response can lack one, which the measure cannot code. The sample then writes nothing."""
+    write_frame(plots, [
         ('plots', 'plain.csv', 'pass', NO_GROUPING, 'one row per plot'),
         ('plots', 'decided.csv', 'pass', NO_GROUPING, 'one row per plot'),
     ])  # fmt: skip

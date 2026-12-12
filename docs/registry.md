@@ -298,7 +298,7 @@ Neither `flat.csv` nor `flat_columns.csv` measures a table's response, as `colum
 - `implied_columns`: the expected design columns of a 9- and a 14-term model (the practice
   survey's p90 and p95 of terms) under the observed categorical share and mean K − 1.
 - `SUMMARY.md` is rendered from the digit-free `pipeline/SUMMARY.template.md` by `measure.py` and
-  `flat.py measure`, its flat section from the flat pass's files as they stand.
+  `flat.py`, its flat section from the flat sample's files as they stand.
 - MetaBeta's `packages/glmm/tests/surveys/test_dimension_quantiles.py` asserts the shape of
   `quantiles.yaml`, so an axis or tier name changes only with it.
 
