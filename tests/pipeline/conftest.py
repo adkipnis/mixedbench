@@ -11,7 +11,6 @@ the merge parses it, the measured rows of one registry row by key, and the gener
 
 import hashlib
 import io
-import sys
 import tarfile
 import tempfile
 import zipfile
@@ -43,7 +42,6 @@ from pipeline.schema import CANDIDATE_COLUMNS, EXCLUDED, FLAT_RESPONSES, FLAT_VE
 from pipeline.summarize import AGREEMENTS
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))  # the tests import merge_shard and read_rows from here
 
 FIXTURES = HERE / 'fixtures'
 ROOT = HERE.parents[1]  # where `python -m pipeline.<step>` runs

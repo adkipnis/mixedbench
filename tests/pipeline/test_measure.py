@@ -7,19 +7,20 @@ import sys
 
 import pandas as pd
 import pytest
-from conftest import (
+from mixedbench.registry.row import read_csv, write_csv
+from pipeline import columns, dimensions
+from pipeline.measure import Measurement, Measurer
+
+from .conftest import (
     FIXTURES,
-    WRITTEN,
     ROOT,
+    WRITTEN,
     as_ordered,
     measured_column_factors,
     parsed,
     read_rows,
     run_measure,
 )
-from mixedbench.registry.row import read_csv, write_csv
-from pipeline import columns, dimensions
-from pipeline.measure import Measurement, Measurer
 
 
 def test_rows_without_a_measured_response_are_not_observations(herds, rows):

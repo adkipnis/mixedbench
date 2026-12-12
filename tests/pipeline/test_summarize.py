@@ -6,11 +6,12 @@ import re
 import pandas as pd
 import pytest
 import yaml
-from conftest import DEPOSIT_COLUMNS, FIXTURES, read_rows, run_measure
 from mixedbench.registry.row import read_csv, write_csv
 from pipeline.flat import SCREEN_COLUMNS, STRATA
 from pipeline.schema import CANDIDATE_COLUMNS, EXCLUDED
 from pipeline.summarize import PRACTICE, PRACTICE_FAMILIES, TEMPLATE, Summarizer
+
+from .conftest import DEPOSIT_COLUMNS, FIXTURES, read_rows, run_measure
 
 QUANTILE_KEYS = ('n', 'min', 'p5', 'p10', 'p50', 'p90', 'p95', 'max')
 FACTOR_AXES = ('n_groups', 'group_size_min', 'group_size_p10', 'group_size_p50', 'group_size_p90', 'group_size_max', 'singleton_share', 'cv', 'alpha')  # fmt: skip

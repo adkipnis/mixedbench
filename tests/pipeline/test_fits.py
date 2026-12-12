@@ -7,7 +7,6 @@ from typing import get_args
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import FIXTURES, parsed, read_rows
 from mixedbench.contract import FAMILY
 from mixedbench.frequentist import Family, Fit, Term, fit
 from mixedbench.registry.installed import Preparations
@@ -19,6 +18,8 @@ from pipeline.fits import (
     Fitter,
     measure_fit,
 )
+
+from .conftest import FIXTURES, parsed, read_rows
 
 
 def intercepts(variances: dict[str, float]) -> tuple[Term, ...]:

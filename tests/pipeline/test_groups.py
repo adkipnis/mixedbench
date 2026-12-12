@@ -4,12 +4,13 @@ ranges over generated and group-level tables."""
 
 import numpy as np
 import pandas as pd
-from conftest import GENERATED, as_ordered, measured_column_factors, parsed, tables
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from pipeline import groups
 from pipeline.groups import COLUMN_FACTOR_STATISTICS
 from pipeline.measure import Measurer
+
+from .conftest import GENERATED, as_ordered, measured_column_factors, parsed, tables
 
 
 def test_one_row_per_column_and_grouping_factor(herds, rows):

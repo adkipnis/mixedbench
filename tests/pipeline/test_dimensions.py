@@ -5,11 +5,12 @@ by numpy, and the condition index's range over generated tables."""
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import GENERATED, parsed, tables
 from hypothesis import given, settings
 from pipeline import dimensions
 from pipeline.dimensions import DIMENSION_COLUMNS, fit_alpha
 from pipeline.measure import Measurer
+
+from .conftest import GENERATED, parsed, tables
 
 
 def measured_dimensions(table: pd.DataFrame, cells: dict) -> pd.DataFrame:

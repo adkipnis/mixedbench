@@ -7,15 +7,6 @@ from typing import get_args
 import pandas as pd
 import pytest
 import yaml
-from conftest import (
-    FIXTURES,
-    as_ordered,
-    measured_columns,
-    parsed,
-    read_rows,
-    scratch_merger,
-    serve_plots,
-)
 from mixedbench.contract import Kind, column_kind
 from mixedbench.datasets import Loader
 from mixedbench.registry.row import write_csv
@@ -25,6 +16,16 @@ from pipeline.flat import FLAT_COLUMNS, FlatSample, derive_frame, measure_table
 from pipeline.frame import read_frame
 from pipeline.measure import Measurer
 from pipeline.schema import CANDIDATE_COLUMNS, EXCLUDED, FLAT_RESPONSES, FLAT_VERDICTS
+
+from .conftest import (
+    FIXTURES,
+    as_ordered,
+    measured_columns,
+    parsed,
+    read_rows,
+    scratch_merger,
+    serve_plots,
+)
 
 # source, object, the pre-screen's verdict, the exclusion's reason and detail ('' for none)
 OBJECTS = [

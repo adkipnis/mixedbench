@@ -9,22 +9,23 @@ from typing import get_args
 import pandas as pd
 import pytest
 import yaml
-from conftest import (
-    FIXTURES,
-    WRITTEN,
-    ROOT,
-    empty_registry,
-    read_rows,
-    run_measure,
-    scratch_merger,
-    serve_plots,
-)
 from mixedbench.datasets import Loader
 from mixedbench.registry.row import read_csv, write_csv
 from mixedbench.suite.members import Tier
 from pipeline import copies
 from pipeline.merge import Merger, ShardRefused
 from pipeline.schema import TIERS
+
+from .conftest import (
+    FIXTURES,
+    ROOT,
+    WRITTEN,
+    empty_registry,
+    read_rows,
+    run_measure,
+    scratch_merger,
+    serve_plots,
+)
 
 
 def test_passing_registry_shard_merges_with_tier_and_reader_filled_in(merger):
