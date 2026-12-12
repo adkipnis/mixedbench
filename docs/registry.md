@@ -2,10 +2,10 @@
 
 What `registry/` holds, file by file: the frame of pinned sources, the census of their
 documented models, the measured files and the flat sample, all written by the
-[survey](../survey/README.md)'s scripts and shipped in the wheel.
+[pipeline](../pipeline/README.md)'s steps and shipped in the wheel.
 Counts are in [`SUMMARY.md`](../registry/SUMMARY.md).
-The columns and allowed values live in the survey's `schema.py` and the registry row's grammar
-in the package's `src/mixedbench/registry/row.py`, and `survey/tests/test_docs.py` checks that
+The columns and allowed values live in the pipeline's `schema.py` and the registry row's grammar
+in the package's `src/mixedbench/registry/row.py`, and `tests/pipeline/test_docs.py` checks that
 this file names each one.
 Every CSV field is quoted.
 Measured numbers other than counts have four decimals, negatives and `inf` are kept, and a
@@ -38,7 +38,7 @@ dropped:
 - A Kaggle download names its version (`?datasetVersionNumber=10`), since the bare link serves
   the latest version, which breaks the pin when the owner uploads a new one (#209).
 - `cap`: the most objects read from one source, drawn with `random.Random(seed)` over the sorted
-  names, `seed` set at the top. Only agridat is capped ([history](../survey/HISTORY.md#tier-r-m320-m322-m323-2026-10-07)).
+  names, `seed` set at the top. Only agridat is capped ([history](https://github.com/adkipnis/mixedbench/blob/survey-archive-4/survey/HISTORY.md#tier-r-m320-m322-m323-2026-10-07)).
 - `mirror` (url only): the package's copy of a CC0 file whose host refuses scripts, tried after
   the host under the same pin (ADR 0003).
 - `layout`: the columns of a headerless text file, `name` (whitespace-separated) or
@@ -193,7 +193,7 @@ Measured over the rows with a measured response, since dosing rows are no observ
 - The documented model of each registry row with a `continuous`, `binary` or `count` response:
   its `formula` as written, offsets and transforms included, fitted by lme4 on the loaded table
   with the contract's family, `gaussian` by `lmer` (REML), `bernoulli` (logit) and `poisson`
-  (log) by `glmer`. `survey/fits.py` runs the pass on a cluster, and a merge leaves the file as
+  (log) by `glmer`. `pipeline/fits.py` runs the pass on a cluster, and a merge leaves the file as
   it is.
 - A row whose source fits a subset of the table, or repeats each row by a frequency weight, is
   listed in `fits_preparation.csv` with the subset as a pandas query or the weight's column,
@@ -237,14 +237,14 @@ Measured over the rows with a measured response, since dosing rows are no observ
 ## The flat sample
 
 The survey's tables filed `no grouping structure`, screened, read again and measured by
-`survey/flat.py` ([ADR 0007](adr/0007-flat-sample.md)).
+`pipeline/flat.py` ([ADR 0007](adr/0007-flat-sample.md)).
 A frame table is in the sample when it is prescreened, read and unflagged without a verdict, or
 judged `flat`.
 Neither `flat.csv` nor `flat_columns.csv` measures a table's response, as `columns.csv` and
 `dimensions.csv` leave out a registry row's; `flat_response_statistics.csv` measures it as
 `responses.csv` does.
 
-- `flat_verdicts.csv`, in `survey/`: key `source`, `object`. Agent columns `source`, `object`,
+- `flat_verdicts.csv`, outside the wheel: key `source`, `object`. Agent columns `source`, `object`,
   `verdict` and `evidence`, and the merge adds `tier`. A verdict of the second reading or of a
   hand check decides its table whatever the screen said:
   - `flat`: no documented model fits the table with a random effect, and no column indexes a
@@ -253,7 +253,7 @@ Neither `flat.csv` nor `flat_columns.csv` measures a table's response, as `colum
     sample and on the [list for a long form](https://github.com/adkipnis/mixedbench/issues/129).
   - `hidden grouping`: a column indexes a unit the rows repeat within. The table is re-filed
     into the registry.
-- `flat_responses.csv`, in `survey/`: as `flat_verdicts.csv`, with `response` for `verdict`,
+- `flat_responses.csv`, outside the wheel: as `flat_verdicts.csv`, with `response` for `verdict`,
   and `response_type` and `trials`. The response is the outcome of the table's first documented
   model, never inferred, else `none`. A named response carries its `response_type`, and a
   binomial one its `trials`, as a registry row does; both are blank for `none`.
@@ -297,8 +297,8 @@ Neither `flat.csv` nor `flat_columns.csv` measures a table's response, as `colum
   registry rows of `fits.csv`, and `flat_column_type` over the rows of `flat_columns.csv`.
 - `implied_columns`: the expected design columns of a 9- and a 14-term model (the practice
   survey's p90 and p95 of terms) under the observed categorical share and mean K − 1.
-- `SUMMARY.md` is rendered from the digit-free `survey/SUMMARY.template.md` by `measure.py` and
-  `flat.py measure`, its flat section from the survey's flat files as they stand.
+- `SUMMARY.md` is rendered from the digit-free `pipeline/SUMMARY.template.md` by `measure.py` and
+  `flat.py measure`, its flat section from the flat pass's files as they stand.
 - MetaBeta's `packages/glmm/tests/surveys/test_dimension_quantiles.py` asserts the shape of
   `quantiles.yaml`, so an axis or tier name changes only with it.
 

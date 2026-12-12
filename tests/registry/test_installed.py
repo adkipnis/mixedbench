@@ -17,6 +17,13 @@ from mixedbench.registry.row import COLUMNS, read_csv
 from .conftest import installed_row
 
 FILES = typing.get_args(registry.RegistryFile)
+# the files of registry/ that the pipeline reads but no release ships (pipeline/README.md)
+UNRELEASED = (
+    'candidates.csv', 'deposit_files.csv', 'duplicates.csv', 'dropped.csv', 'flat_screen.csv',
+    'flat_verdicts.csv', 'flat_responses.csv', 'flat_agreement.csv',
+    'flat_response_agreement.csv', 'flat_response_recheck_agreement.csv',
+    'practice_quantiles.yaml',
+)  # fmt: skip
 # the top-level keys metabeta's contract test asserts (packages/glmm/tests/surveys/)
 QUANTILES_KEYS = {
     'n_rows',
@@ -42,10 +49,11 @@ def test_the_directory_holds_exactly_the_registry_files() -> None:
 
 
 def test_the_literal_names_every_file_of_the_repositorys_registry_folder() -> None:
-    """A file a survey pass writes into registry/ reaches the package only through the literal,
-    so a new one (the flat sample's, #115) cannot be left out; cache/ and help/ are folders."""
+    """A file a step writes into registry/ reaches the package only through the literal, so a new
+    one (the flat sample's, #115) is named there or as unreleased, never left out; cache/ and help/
+    are folders."""
     written = [p.name for p in Path('registry').iterdir() if p.is_file()]
-    assert sorted(written) == sorted(FILES)
+    assert sorted(written) == sorted(FILES + UNRELEASED)
 
 
 def test_pyproject_ships_exactly_the_registry_files() -> None:

@@ -7,7 +7,7 @@ last heading. The [ADRs](adr) give the reasons behind the larger ones.
 ## Tooling
 
 - **uv:** for all Python; `uv run` everything from the repository root, without `cd`.
-- **CI:** `ruff format` (100 columns, single quotes) and `pytest`.
+- **CI:** `ruff format` (100 columns, single quotes) and `pytest`, the slow tests included.
 - **argparse:** blocks wrapped in `# fmt: off` / `# fmt: on`.
 - **Dependencies:** an issue before adding a heavyweight one.
 
@@ -23,7 +23,7 @@ After Ousterhout, *A Philosophy of Software Design*.
 - **One home per fact:** in code and docs, linked from everywhere else. A rule written twice (a
   truncation, an order, a loop's initial state) becomes one function, one named value or a call
   to the module that owns it.
-- **No utils module:** a helper two modules need lives in the module that owns its fact.
+- **Shared helpers:** a helper two modules need lives in `utils`.
 - **No pass-throughs:** call the target directly, not through a method that forwards its
   arguments unchanged.
 - **Pull complexity down:** the module absorbs the awkward case so callers stay simple; a fixed
@@ -95,8 +95,8 @@ After Ousterhout, *A Philosophy of Software Design*.
   community's convention (`np`, `pd`).
 - **Whole modules:** a module that names nothing by its caller (`likelihood.draw`) is imported
   whole, `from <package> import <module>`, so each call says whose it is.
-- **Packages:** `__init__.py` holds no code: it imports the public names from their modules and
-  lists them in `__all__`.
+- **Packages:** `__init__.py` holds no code and at most a one-line docstring: it imports the
+  public names from their modules and lists them in `__all__`.
 - **Modern typing:** `X | Y`, built-in generics, `from __future__ import annotations`.
 - **Fixed options:** `Literal[...]`, a type alias once it repeats.
 - **Config models:** Pydantic, rejecting unknown fields (`extra='forbid'`).
@@ -186,12 +186,13 @@ Prior             draws fixed effects and variance components
 - **Banners:** `# ====` for globals, classes and main, `# ----` for subsections, named in plain
   words, plus one comment line on why the section exists if neither the name nor a class
   docstring below says it.
-- **Order:** the constants, aliases and data classes the steps use come first, each after any
-  function it is built from. Then the classes and public functions bottom up, each after the ones
-  it uses, and each followed by the steps it calls in run order, under a `# ----` banner naming
-  the pipeline or its stage (`url -> archive -> tree`). A step two public functions call follows
-  its first caller, or, in a module without a pipeline, joins the other shared steps under their
-  own banner after the public functions.
+- **Order:** the constants, aliases and data classes several steps use come first, each after any
+  function it is built from, but a data class that one function returns sits just before it.
+  Then the classes and public functions bottom up, each after the ones it uses, and each followed
+  by the steps it calls in run order, under a `# ----` banner naming the pipeline or its stage
+  (`url -> archive -> tree`). A step two public functions call follows its first caller, or, in a
+  module without a pipeline, joins the other shared steps under their own banner after the public
+  functions.
 - **Scripts:** `__main__` reads as the run's table of contents; for a pipeline class it creates
   the class and calls its steps (`puller = Puller(); puller.get_survset(); ...; puller.flush()`).
 
@@ -231,6 +232,9 @@ Prior             draws fixed effects and variance components
 - **Tables:** cases of one check are one parametrized table, each case's reason in its id.
 - **Cross-checks:** names listed in two modules (a `Literal`, a catalog, a table's columns) are
   checked against each other by a test, never at import.
+- **Slow tests:** a test of a second or more is marked `slow`, which a plain `pytest` deselects
+  (`addopts = "-m 'not slow'"`) and CI runs with `-m slow`. A test that needs the cluster's data
+  or compute is marked `cluster` instead, deselected alike, and runs there.
 - **Coverage:** no gate.
 
 ## Docs
@@ -303,28 +307,28 @@ The words are [`CONTEXT.md`](../CONTEXT.md)'s.
 
 - Python 3.14. The reference runs also need R, brms and CmdStan at their pins, installed apart
   from uv.
-- CI runs `ruff format` and `pytest` on the matrix of [ADR 0003](adr/0003-fetch-only.md); the
-  survey's tests run by hand (`uv run pytest survey/tests`).
+- CI runs `ruff format` and `pytest` on the matrix of [ADR 0003](adr/0003-fetch-only.md), the
+  pipeline's tests included.
 
 ### Modules
 
 | module | owns | imported by |
 |---|---|---|
-| `registry/row.py` | how a `registry.csv` row is written and read; nothing else parses a cell | `registry/installed.py`, `contract/problem.py`, `suite/members.py`, `suite/admit.py`, `suite/drive.py`, the survey |
-| `registry/installed.py` | the installed registry files as objects; `Tables` from a row to its typed table and to the rows its fit read | `registry`, through it `suite/members.py`, `suite/admit.py` and the survey |
-| `datasets/loader.py` | a pinned source to tables: download, checksum on every load, cache, declared column types | `registry/installed.py`, the survey |
-| `datasets/readers.py` | the file formats, a class per format family, and which files are data | `loader.py`, `survey/help.py` |
+| `registry/row.py` | how a `registry.csv` row is written and read; nothing else parses a cell | `registry/installed.py`, `contract/problem.py`, `suite/members.py`, `pipeline/admit.py`, `pipeline/drive.py`, the pipeline |
+| `registry/installed.py` | the installed registry files as objects; `Tables` from a row to its typed table and to the rows its fit read | `registry`, through it `suite/members.py`, `pipeline/admit.py` and the pipeline |
+| `datasets/loader.py` | a pinned source to tables: download, checksum on every load, cache, declared column types | `registry/installed.py`, the pipeline |
+| `datasets/readers.py` | the file formats, a class per format family, and which files are data | `loader.py` |
 | `datasets/deparse.py` | base R's `data/*.R` files, read without R | `readers.py` |
-| `contract/problem.py` | the contract's rules: typing, coding, family, prior, splits, scales, parameter names, factor relations, dimensions | `contract`, through it `suite/members.py`, `references`, `suite/admit.py`, `survey/flat.py` and the rest of the survey |
-| `contract/materialized.py` | a problem's files on disk and the contract hash over them | `contract`, through it `suite/members.py`, `references/runner.py` and `suite/admit.py` |
-| `suite/members.py` | a suite's problems by id: built and materialized on first use, checked against the suite's list in the wheel; its candidates picked by their axes | `suite`, through it the user and `suite/drive.py` |
-| `suite/admit.py` | the admission of suite 1.1 and its hand decisions; writes `suite/1.1/` | run as a script |
+| `contract/problem.py` | the contract's rules: typing, coding, family, prior, splits, scales, parameter names, factor relations, dimensions | `contract`, through it `suite/members.py`, `references`, `pipeline/admit.py`, `pipeline/flat.py` and the rest of the pipeline |
+| `contract/materialized.py` | a problem's files on disk and the contract hash over them | `contract`, through it `suite/members.py`, `references/runner.py` and `pipeline/admit.py` |
+| `suite/members.py` | a suite's problems by id: built and materialized on first use, checked against the suite's list in the wheel; its candidates picked by their axes | `suite`, through it the user and `pipeline/drive.py` |
+| `pipeline/admit.py` | the admission of suite 1.1 and its hand decisions; writes `suite/1.1/` | run as a script |
 | `references/handoff.py` | what passes between a problem and `run.R`: the aliased table, the model and a level's settings out; the draws under the contract's names and the diagnostics back | `runner.py` |
 | `references/run.R` | one level's fit by brms through cmdstanr: the variables kept or summarized, the files written back | `runner.py`, as a subprocess |
-| `references/runner.py` | a problem's reference run: the pinned R stack, the ladder, the bar and the cap, the run's directory and its record | `references`, through it `suite/drive.py` |
-| `frequentist/lme4.py` | a mixed model's fit by lme4: the table and model handed to `lme4.R`, the fit read back, lme4's pin, the statuses | `frequentist`, through it `survey/fits.py` |
+| `references/runner.py` | a problem's reference run: the pinned R stack, the ladder, the bar and the cap, the run's directory and its record | `references`, through it `pipeline/drive.py` |
+| `frequentist/lme4.py` | a mixed model's fit by lme4: the table and model handed to `lme4.R`, the fit read back, lme4's pin, the statuses | `frequentist`, through it `pipeline/fits.py` |
 | `frequentist/lme4.R` | one fit within its time limit: how it ended, the estimates, the variance components | `lme4.py`, as a subprocess |
-| `suite/drive.py` | suite 1.1's reference runs: one candidate by id or index, every record collected into `references.csv`, the candidates that passed frozen into `problems.csv` | run as a script, by `suite/drive.sbatch` |
+| `pipeline/drive.py` | suite 1.1's reference runs: one candidate by id or index, every record collected into `references.csv`, the candidates that passed frozen into `problems.csv` | run as a script, by `pipeline/drive.sbatch` |
 
 ### Names
 
@@ -334,7 +338,8 @@ The words are [`CONTEXT.md`](../CONTEXT.md)'s.
   `materialized.py`; the draw files' directory in `references/runner.py`, their names and
   columns in `references/handoff.py`; versions and suite folders in
   [ADR 0002](adr/0002-registry-suite-versioning-licenses.md); mirror and archive tags in the
-  [survey README](../survey/README.md).
+  [survey README](https://github.com/adkipnis/mixedbench/blob/survey-archive-4/survey/README.md)
+  at its tag.
 
 ### Code
 
@@ -342,7 +347,7 @@ The words are [`CONTEXT.md`](../CONTEXT.md)'s.
 
 ### Comments and docstrings
 
-- How a rule was decided goes to an ADR or to the dated history (`survey/HISTORY.md`).
+- How a rule was decided goes to an ADR.
 - A string written into a released suite file stays as released.
 
 ### Tests

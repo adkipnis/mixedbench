@@ -309,5 +309,5 @@ class Row:
         return refusals
 
 
-# the file's ordered columns; the merge writes them in this order (survey/schema.py)
+# the file's ordered columns; the merge writes them in this order (pipeline/schema.py)
 COLUMNS: tuple[str, ...] = tuple(f.name for f in fields(Row))

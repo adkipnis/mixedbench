@@ -1,7 +1,7 @@
 # Dimension survey - summary
 
 Public grouped datasets measured by script from [`registry.csv`](registry.csv); the files in
-[`docs/registry.md`](../docs/registry.md), the method in [`README.md`](../survey/README.md). Evidence for the envelope in metabeta's
+[`docs/registry.md`](../docs/registry.md), the method in [`README.md`](https://github.com/adkipnis/mixedbench/blob/survey-archive-4/survey/README.md). Evidence for the envelope in metabeta's
 design docs, not the envelope itself.
 
 How to read the tables:
@@ -18,7 +18,7 @@ How to read the tables:
   quantiles, `quantiles.yaml` also those per tier and without agridat. Definitions are in the
   [`docs/registry.md`](../docs/registry.md).
 - The last column of an axis table, `practice`, is the practice survey's upper decile, the
-  maximum over the v1 families in [`practice_quantiles.yaml`](../survey/practice_quantiles.yaml)
+  maximum over the v1 families in [`practice_quantiles.yaml`](practice_quantiles.yaml)
   (the minimum for the smallest group size), read at measurement time; `-` where the practice survey
   has no such axis.
 
@@ -373,7 +373,7 @@ sample's rule are in [`docs/registry.md`](../docs/registry.md). An axis both sam
 its table above with the flat sample's row.
 
 **Corpus.** 1111 flat tables; per stratum read 867, prescreened 244; per tier R 731, T 152, E 140, D 58, O 30.
-The screen flagged 464 of the frame's 1053 read tables for a second reading and the response reading found 77 not flat; verdicts flat 335, wide 244, hidden grouping 61.
+The screen flagged 319 of the frame's 889 read tables for a second reading and the response reading found 77 not flat; verdicts flat 335, wide 244, hidden grouping 61.
 The hand sample of 50 tables stood at 0.92.
 579 of the 1111 tables name a response; the response check of 25 tables stood at 0.84, its recheck of 15 `none` tables at 1.0.
 

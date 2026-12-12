@@ -8,19 +8,21 @@ dist/
 .ruff_cache/
 .ipynb_checkpoints/
 .DS_Store
-# rebuilt from pins (cache) and by survey/pull.py (help), never committed;
+# rebuilt from pins (cache) and by the pull of tag survey-archive-4 (help), never committed;
 # without a trailing slash, so that a symlink to large storage is ignored too
 registry/cache
 registry/help/
 # the demo notebook's cache, fetched where it runs
 examples/cache/
-# the reference runs' directories and logs, published apart (suite/drive.py)
+# the reference runs' directories and logs, published apart (pipeline/drive.py)
 # the leading / anchors it, so src/mixedbench/references/ stays tracked
 /references
-# the fits pass's run directories and logs (survey/fits.py)
+# the fits pass's run directories and logs (pipeline/fits.py)
 /fits
-# the measurement's records and logs (survey/measure.py)
+# the measurement's records and logs (pipeline/measure.py)
 /measure
+# the agent-written shards, untracked until their merge (pipeline/merge.py)
+/shards
 # the lab notes, private
 /lab/
 # an experiment's per-problem runs
