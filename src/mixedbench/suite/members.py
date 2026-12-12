@@ -13,6 +13,10 @@ a problem id
 -> its files in the cache, built where stale or missing   _Suite._build
 -> the problem read from them                             load
 -> every problem of a suite, one at a time in list order  problems
+
+the wanted axes
+-> each candidate's axes, from the list and its row       _list_candidates
+-> the candidates whose axes match, in list order         select
 """
 
 from __future__ import annotations
@@ -45,9 +49,69 @@ VALUES = {
 PASSED = ('ok', 'singular')  # lme4's statuses of a converged fit, a singular one at the boundary
 
 
+# =====================================================================================
+# the installed list and rows
+# =====================================================================================
+
+
 def path(version: Version) -> Path:
     # through the installed distribution, as the registry files (pyproject's force-include)
     return Path(distribution('mixedbench').locate_file(f'mixedbench/suite/files/{version}'))
+
+
+def _read_list(version: Version) -> pd.DataFrame:
+    """Returns the suite's list of candidates and their contract hashes."""
+    return read_csv(path(version) / 'candidates.csv')
+
+
+def _index_rows() -> dict[str, Row]:
+    return {row.id: row for row in registry.rows()}
+
+
+# =====================================================================================
+# a suite's problems
+# =====================================================================================
+class _Suite:
+    def __init__(self, version: Version, cache: Path) -> None:
+        self.version = version
+        self.cache = Path(cache)
+
+    def load(self, id: str) -> Problem:
+        if id not in self.hashes:
+            raise KeyError(f'{id} is not in suite {self.version}')
+        if stored_hash(id, self.cache) != self.hashes[id]:
+            self._build(id)
+        return contract.load(id, self.cache)
+
+    @cached_property
+    def hashes(self) -> dict[str, str]:
+        listed = _read_list(self.version)
+        return dict(zip(listed['id'], listed['contract_hash']))
+
+    # ------------------------------------------------------------------------------------------
+    # id -> row -> table -> problem -> files
+    # ------------------------------------------------------------------------------------------
+
+    @cached_property
+    def _rows(self) -> dict[str, Row]:
+        return _index_rows()
+
+    @cached_property
+    def _tables(self) -> registry.Tables:
+        # one loader for the whole suite: it parses each source once
+        return registry.Tables(self.cache)
+
+    def _build(self, id: str) -> None:
+        """Checked before it is written, so the cache never holds a problem off the list."""
+        row = self._rows[id]
+        problem = Problem.build(row, self._tables.load(row))
+        built = contract_hash(problem)
+        if built != self.hashes[id]:
+            raise ValueError(
+                f'{id} builds to contract hash {built}, suite {self.version} lists '
+                f'{self.hashes[id]}: its source or the code moved'
+            )
+        materialize(problem, self.cache)
 
 
 def load(id: str, cache: Path) -> Problem:
@@ -61,6 +125,9 @@ def problems(version: Version, cache: Path) -> Iterator[tuple[str, Problem]]:
         yield id, suite.load(id)
 
 
+# =====================================================================================
+# the candidates by their axes
+# =====================================================================================
 def select(
     *,
     tier: Tier | list[Tier] | None = None,
@@ -107,10 +174,10 @@ def select(
 def _list_candidates() -> list[dict]:
     """Returns each candidate's axes: its dimensions from the list, its tier and family from its
     registry row, and the fitters that passed."""
-    rows = {row.id: row for row in registry.rows()}
+    rows = _index_rows()
     statuses = registry.fits()
     candidates = []
-    for cells in read_csv(path('1.1') / 'candidates.csv').to_dict('records'):
+    for cells in _read_list('1.1').to_dict('records'):
         id = cells['id']
         row = rows[id]
         family, _ = FAMILY[row.response_type]
@@ -174,46 +241,3 @@ def _holds_range(span: tuple[int, int], low: int | None, high: int | None) -> bo
     above = low is None or smallest >= low
     below = high is None or largest <= high
     return above and below
-
-
-class _Suite:
-    def __init__(self, version: Version, cache: Path) -> None:
-        self.version = version
-        self.cache = Path(cache)
-
-    def load(self, id: str) -> Problem:
-        if id not in self.hashes:
-            raise KeyError(f'{id} is not in suite {self.version}')
-        if stored_hash(id, self.cache) != self.hashes[id]:
-            self._build(id)
-        return contract.load(id, self.cache)
-
-    @cached_property
-    def hashes(self) -> dict[str, str]:
-        listed = read_csv(path(self.version) / 'candidates.csv')
-        return dict(zip(listed['id'], listed['contract_hash']))
-
-    # ------------------------------------------------------------------------------------------
-    # id -> row -> table -> problem -> files
-    # ------------------------------------------------------------------------------------------
-
-    @cached_property
-    def _rows(self) -> dict[str, Row]:
-        return {row.id: row for row in registry.rows()}
-
-    @cached_property
-    def _tables(self) -> registry.Tables:
-        # one loader for the whole suite: it parses each source once
-        return registry.Tables(self.cache)
-
-    def _build(self, id: str) -> None:
-        """Checked before it is written, so the cache never holds a problem off the list."""
-        row = self._rows[id]
-        problem = Problem.build(row, self._tables.load(row))
-        built = contract_hash(problem)
-        if built != self.hashes[id]:
-            raise ValueError(
-                f'{id} builds to contract hash {built}, suite {self.version} lists '
-                f'{self.hashes[id]}: its source or the code moved'
-            )
-        materialize(problem, self.cache)
