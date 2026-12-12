@@ -24,7 +24,7 @@ the registry's rows
 -> the loaded table, or a failure              load_table
 -> the problem, or refused by the contract     Problem.build
 -> refused with no more rows than columns      Problem.measure_dimensions
--> materialized, its candidate                 _candidate
+-> materialized, its candidate                 _materialize_candidate
 -> the candidate list and the refusals         Admitted.write
 
 Run from the repo root:
@@ -251,7 +251,7 @@ REFUSED = {
 }
 
 # The marker that opens the notes of a row whose documented model is nonlinear in its parameters
-# (survey README). No linear problem stands for such a model, so every marked row is refused.
+# (docs/registry.md). No linear problem stands for such a model, so every marked row is refused.
 NONLINEAR = 'NONLINEAR:'
 
 # how far the problem's random effects are from the documented model's
@@ -341,7 +341,7 @@ FIDELITY: dict[str, Fidelity] = {
 # the result first, then the admission that makes it one row at a time
 @dataclass(frozen=True)
 class Admitted:
-    candidates: pd.DataFrame  # see `Admission._candidate`
+    candidates: pd.DataFrame  # see `_materialize_candidate`
     refused: dict[str, str]  # per refused problem id, the reason
     failed: dict[str, str]  # per problem id whose table did not load, the error
 
@@ -368,75 +368,67 @@ class Admitted:
         return '\n'.join(lines)
 
 
-class Admission:
-    def __init__(
-        self,
-        rows: list[Row],
-        load_table: Callable[[Row], pd.DataFrame],
-        cache: Path,
-        refused: dict[str, str] = REFUSED,
-        fidelity: dict[str, Fidelity] = FIDELITY,
-    ) -> None:
-        """`load_table` gives a row's loaded table, its `types` declared; `refused` and `fidelity`
-        are the hand decisions by problem id."""
-        self.rows = rows
-        self.load_table = load_table
-        self.cache = cache
-        self.refused = refused
-        self.fidelity = fidelity
+def admit(
+    rows: list[Row],
+    load_table: Callable[[Row], pd.DataFrame],
+    cache: Path,
+    refused: dict[str, str] = REFUSED,
+    fidelity: dict[str, Fidelity] = FIDELITY,
+) -> Admitted:
+    """Admits the rows, each problem materialized under `cache`. `load_table` gives a row's
+    loaded table, its `types` declared; `refused` and `fidelity` are the hand decisions by
+    problem id."""
+    candidates = []
+    refusals = {}
+    failed = {}
+    for row in rows:
+        id = row.id
+        if id in refused:
+            refusals[id] = refused[id]
+            continue
+        if row.notes.startswith(NONLINEAR):
+            refusals[id] = 'nonlinear_model: the documented model is nonlinear in its parameters'
+            continue
+        try:
+            table = load_table(row)
+        except Exception as error:  # the loader's verdict, as in the weekly fetch
+            failed[id] = f'{type(error).__name__}: {error}'
+            continue
+        try:
+            problem = Problem.build(row, table)
+        except Refused as refusal:  # the family rule, a table with no complete row (#29)
+            refusals[id] = refusal.reason
+            continue
+        dimensions = problem.measure_dimensions()
+        if dimensions.n <= dimensions.d:
+            refusals[id] = (
+                'saturated_design: no more rows than design columns, '
+                'so the posterior rests on the prior'
+            )
+            continue
+        candidates.append(_materialize_candidate(row, problem, dimensions, cache, fidelity))
+    return Admitted(pd.DataFrame(candidates), refusals, failed)
 
-    def admit(self) -> Admitted:
-        candidates = []
-        refused = {}
-        failed = {}
-        for row in self.rows:
-            id = row.id
-            if id in self.refused:
-                refused[id] = self.refused[id]
-                continue
-            if row.notes.startswith(NONLINEAR):
-                refused[id] = 'nonlinear_model: the documented model is nonlinear in its parameters'
-                continue
-            try:
-                table = self.load_table(row)
-            except Exception as error:  # the loader's verdict, as in the weekly fetch
-                failed[id] = f'{type(error).__name__}: {error}'
-                continue
-            try:
-                problem = Problem.build(row, table)
-            except Refused as refusal:  # the family rule, a table with no complete row (#29)
-                refused[id] = refusal.reason
-                continue
-            dimensions = problem.measure_dimensions()
-            if dimensions.n <= dimensions.d:
-                refused[id] = (
-                    'saturated_design: no more rows than design columns, '
-                    'so the posterior rests on the prior'
-                )
-                continue
-            candidates.append(self._candidate(row, problem, dimensions))
-        return Admitted(pd.DataFrame(candidates), refused, failed)
 
-    # ---------------------------------------------------------------------------------
-    # problem -> materialized files -> candidate
-    # ---------------------------------------------------------------------------------
-    # the step that turns a built problem into its row of the list
-    def _candidate(self, row: Row, problem: Problem, dimensions: Dimensions) -> dict:
-        return {
-            'id': problem.id,
-            'contract_hash': materialize(problem, self.cache),
-            'verified': row.verified,
-            'dropped_share': problem.dropped_share,
-            'fidelity': self.fidelity.get(problem.id, ''),
-            'n': dimensions.n,
-            'd': dimensions.d,
-            'factors': join_list(problem.factors),
-            'grouping': dimensions.grouping,
-            'm': join_list(dimensions.m),
-            'q': join_list(dimensions.q),
-            'n_i_min': join_list(dimensions.n_i_min),
-            'n_i_max': join_list(dimensions.n_i_max),
-        }
+def _materialize_candidate(
+    row: Row, problem: Problem, dimensions: Dimensions, cache: Path, fidelity: dict[str, Fidelity]
+) -> dict:
+    """The problem's files under `cache`, and its row of the candidate list."""
+    return {
+        'id': problem.id,
+        'contract_hash': materialize(problem, cache),
+        'verified': row.verified,
+        'dropped_share': problem.dropped_share,
+        'fidelity': fidelity.get(problem.id, ''),
+        'n': dimensions.n,
+        'd': dimensions.d,
+        'factors': join_list(problem.factors),
+        'grouping': dimensions.grouping,
+        'm': join_list(dimensions.m),
+        'q': join_list(dimensions.q),
+        'n_i_min': join_list(dimensions.n_i_min),
+        'n_i_max': join_list(dimensions.n_i_max),
+    }
 
 
 # =====================================================================================
@@ -449,8 +441,7 @@ SUITE = ROOT / 'suite' / '1.1'
 
 if __name__ == '__main__':
     tables = registry.Tables(CACHE)
-    admission = Admission(registry.rows(), tables.load, CACHE)
-    admitted = admission.admit()
+    admitted = admit(registry.rows(), tables.load, CACHE)
     print(admitted.report())
     if admitted.failed:
         sys.exit(1)  # a list missing a row would drop it silently

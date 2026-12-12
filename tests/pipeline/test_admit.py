@@ -15,7 +15,7 @@ import pandas as pd
 from mixedbench import registry
 from mixedbench.contract import contract_hash, load
 from mixedbench.registry.row import COLUMNS, Row, join_list, read_csv, write_csv
-from pipeline.admit import Admission
+from pipeline.admit import admit
 
 CELLS = {column: '' for column in COLUMNS} | {
     'source': 'fixture', 'tier': 'R', 'reader': 'pandas', 'license': 'MIT', 'model_index': '1',
@@ -62,8 +62,7 @@ def test_the_list_has_one_row_per_admissible_row_in_registry_order_with_its_hash
     tables = Tables(
         {'zeta': grouped_table(), 'alpha': grouped_table(missing=3), 'mid': grouped_table()}
     )
-    admission = Admission(rows, tables, tmp_path / 'cache')
-    admitted = admission.admit()
+    admitted = admit(rows, tables, tmp_path / 'cache')
     candidates = admitted.candidates
     assert list(candidates['id']) == [f'fixture/{name}/1' for name in objects]
     assert list(candidates.columns) == [
@@ -91,8 +90,7 @@ def test_the_list_records_each_problems_dimensions_per_factor_in_its_order(tmp_p
     A per-factor cell is a `;`-list in the order `factors` gives."""
     rows = scratch_registry(tmp_path, ['crossed'], grouping_factors='g;h')
     table = grouped_table().assign(h=[f'h{i % 5}' for i in range(12)])  # g0 holds h0 and h1
-    admission = Admission(rows, Tables({'crossed': table}), tmp_path / 'cache')
-    admission.admit().write(tmp_path / 'suite')
+    admit(rows, Tables({'crossed': table}), tmp_path / 'cache').write(tmp_path / 'suite')
     [listed] = read_csv(tmp_path / 'suite' / 'candidates.csv').to_dict('records')
     dimensions = {
         'n': '12', 'd': '2', 'factors': 'g;h', 'grouping': 'crossed', 'm': '6;5', 'q': '1;1',
@@ -114,8 +112,7 @@ def test_a_refused_row_leaves_the_list_and_keeps_its_reason(tmp_path):
     tables = Tables({name: grouped_table() for name in ['kept', 'colors', 'curve']})
     tables.tables['empty'] = grouped_table(missing=12)
     refused = {'fixture/curve/1': 'nonlinear_parameter_model: random effects on curve parameters'}
-    admission = Admission(rows, tables, tmp_path / 'cache', refused=refused)
-    admitted = admission.admit()
+    admitted = admit(rows, tables, tmp_path / 'cache', refused=refused)
     assert list(admitted.candidates['id']) == ['fixture/kept/1']
     assert set(admitted.refused) == {'fixture/colors/1', 'fixture/curve/1', 'fixture/empty/1'}
     assert 'categorical response' in admitted.refused['fixture/colors/1']
@@ -134,8 +131,7 @@ def test_a_row_whose_notes_mark_a_nonlinear_model_is_refused(tmp_path):
     ]
     tables = Tables({name: grouped_table() for name in ['kept', 'growth', 'decided']})
     refused = {'fixture/decided/1': 'nonlinear_parameter_model: a curve (#27)'}
-    admission = Admission(rows, tables, tmp_path / 'cache', refused=refused)
-    admitted = admission.admit()
+    admitted = admit(rows, tables, tmp_path / 'cache', refused=refused)
     assert list(admitted.candidates['id']) == ['fixture/kept/1']
     assert admitted.refused['fixture/growth/1'].startswith('nonlinear_model')
     assert admitted.refused['fixture/decided/1'] == 'nonlinear_parameter_model: a curve (#27)'
@@ -147,8 +143,7 @@ def test_a_row_whose_random_effects_were_changed_carries_its_fidelity(tmp_path):
     rows = scratch_registry(tmp_path, ['changed', 'same'])
     tables = Tables({'changed': grouped_table(), 'same': grouped_table()})
     fidelity = {'fixture/changed/1': 'approximate'}
-    admission = Admission(rows, tables, tmp_path / 'cache', fidelity=fidelity)
-    candidates = admission.admit().candidates
+    candidates = admit(rows, tables, tmp_path / 'cache', fidelity=fidelity).candidates
     assert list(candidates['fidelity']) == ['approximate', '']
 
 
@@ -169,8 +164,7 @@ def test_a_problem_with_no_more_rows_than_design_columns_is_refused(tmp_path):
     covariates = join_list([f'x{i}' for i in range(1, 6)])
     rows = scratch_registry(tmp_path, ['saturated', 'kept'], covariates=covariates)
     tables = Tables({'saturated': design_table(6), 'kept': design_table(7)})
-    admission = Admission(rows, tables, tmp_path / 'cache')
-    admitted = admission.admit()
+    admitted = admit(rows, tables, tmp_path / 'cache')
     assert list(admitted.candidates['id']) == ['fixture/kept/1']
     assert admitted.refused['fixture/saturated/1'].startswith('saturated_design')
 
@@ -188,8 +182,7 @@ def test_a_row_that_fails_to_load_is_reported_with_its_error_not_refused(tmp_pat
     """A row the cache cannot give is never dropped silently: it is a failure, kept apart from
     the refusals, since a failure is fixed by fetching and a refusal by the contract."""
     rows = scratch_registry(tmp_path, ['kept', 'rotted'])
-    admission = Admission(rows, FailingTables({'kept': grouped_table()}), tmp_path / 'cache')
-    admitted = admission.admit()
+    admitted = admit(rows, FailingTables({'kept': grouped_table()}), tmp_path / 'cache')
     assert list(admitted.candidates['id']) == ['fixture/kept/1']
     assert admitted.refused == {}
     assert admitted.failed == {'fixture/rotted/1': 'ValueError: rotted.csv: checksum mismatch'}
@@ -210,8 +203,7 @@ def test_the_report_names_the_refused_rows_and_the_top_dropped_shares(tmp_path):
             'colors': grouped_table(),
         }
     )
-    admission = Admission(rows, tables, tmp_path / 'cache')
-    report = admission.admit().report(top=2)
+    report = admit(rows, tables, tmp_path / 'cache').report(top=2)
     assert 'fixture/colors/1' in report
     assert 'categorical response' in report
     assert report.index('fixture/most/1') < report.index('fixture/some/1')
@@ -229,8 +221,7 @@ def test_the_list_and_the_refusals_are_written_beside_each_other(tmp_path):
     ]
     tables = Tables({name: grouped_table() for name in ['kept', 'colors', 'curve']})
     refused = {'fixture/curve/1': 'nonlinear_parameter_model: a curve (#27)'}
-    admission = Admission(rows, tables, tmp_path / 'cache', refused=refused)
-    admission.admit().write(tmp_path / 'suite')
+    admit(rows, tables, tmp_path / 'cache', refused=refused).write(tmp_path / 'suite')
     candidates = read_csv(tmp_path / 'suite' / 'candidates.csv')
     written = read_csv(tmp_path / 'suite' / 'refused.csv')
     assert list(candidates['id']) == ['fixture/kept/1']
