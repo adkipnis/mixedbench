@@ -1,5 +1,5 @@
-"""Builds the url and git fixtures for test_loader.py, test_readers.py and the help pages'
-tests at the tag survey-archive-4 (m3#16). Rerun from the repo root:
+"""Builds the url and git fixtures for test_loader.py and test_readers.py (m3#16).
+Rerun from the repo root:
     uv run python tests/datasets/fixtures/make_fixtures.py
 
 `deposit.zip` is a data deposit: one `.csv` under `data/` and a codebook at the root.
@@ -10,8 +10,8 @@ column named `self`.
 `example-c0ffee1.tar.gz` is a GitHub archive of repository `example` at revision `c0ffee1`:
 `data/` holds a `.csv` with its own README, `formats/` an Excel, JSON and Stata file and the
 awkward text files met in the pull (whitespace-aligned, latin-1, padded, a banner above the
-table, a data `.txt`, R's write.table output), `stan/data/` a Stan data dict as `.json` and as `.json.zip` with its
-`.info.json` in the sibling `stan/info/` (posteriordb's layout). `schools` is the csv served
+table, a data `.txt`, R's write.table output), `stan/data/` a Stan data dict as `.json` and as
+`.json.zip`. `schools` is the csv served
 from a URL without a suffix (figshare), `apnea.tsv.gz` a gzipped TSV (PMLB), `datasets.tar.gz`
 a tarball of Arrow files (MixedModels.jl), `dataset_42.pq` OpenML's parquet rendering.
 Timestamps are fixed so that rebuilding changes no bytes.
@@ -43,7 +43,6 @@ BDI = 'subject,treatment,bdi.pre,bdi.2m,bdi.4m,wt2,wt4\ns1,TAU,29,2,,60,61\ns2,B
 DYADS = 'pair,a,b,gift_ab,gift_ba\np1,x,y,1,3\np2,y,z,2,4\n'
 # missing values written as values, as rabe_hesketh's postnatal.dta (-9) and uci_349's scores (?)
 CODED = 'subject,pre,dep1,dep2,change,score,self\ns1,12,10,-9,-9,55,4\ns2,-9,14,11,3,?,-9\ns3,9,-9,8,-1,70,2\n'
-README = '# example\n\nRadon measurements by county.\n'
 DATA_README = 'county: county name\nlog_radon: log radon level\nfloor: 0 basement, 1 first floor\n'
 RADON = 'county,log_radon,floor\nAnoka,0.8,0\nAnoka,1.1,1\nClay,1.9,0\nClay,1.6,0\nClay,2.1,1\n'
 # a Stan data dict: N-length arrays are the table, an N-row matrix its numbered columns,
@@ -55,7 +54,6 @@ STAN = (
 )
 META = '{"name": "radon", "N": 5}'
 INIT = '{"alpha": [0.1, 0.2], "beta": 0.5}'  # Stan initial values beside the data, no data
-STAN_INFO = '{"name": "radon", "description": "Radon by county.\\n - county: county id"}'
 # whitespace-aligned columns, as the ARM `.dat` files: the sniffer takes one space as the
 # separator and then miscounts the fields
 SCHOOLS_DAT = 'school estimate sd\nA  28  15\nB   8  10\nC  -3  16\n'
@@ -214,7 +212,6 @@ if __name__ == '__main__':
     }
     write_zip(FIXTURES / 'wide.zip', wide)
     example = {
-        'example-c0ffee1/README.md': README.encode(),
         'example-c0ffee1/.gitattributes': b'* text=auto\n',  # no documentation
         'example-c0ffee1/data/README.md': DATA_README.encode(),
         'example-c0ffee1/data/radon.csv': RADON.encode(),
@@ -237,7 +234,6 @@ if __name__ == '__main__':
         'example-c0ffee1/stan/data/radon.json.zip': zipped({'radon.json': STAN.encode()}),
         'example-c0ffee1/stan/data/meta.json': META.encode(),
         'example-c0ffee1/stan/data/radon.init.json': INIT.encode(),
-        'example-c0ffee1/stan/info/radon.info.json': STAN_INFO.encode(),
     }
     write_tarball(FIXTURES / 'example-c0ffee1.tar.gz', example)
     (FIXTURES / 'schools').write_bytes(SCHOOLS.encode())
