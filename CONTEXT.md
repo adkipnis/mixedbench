@@ -101,7 +101,18 @@ diagnostics bar and the compute cap. The contract is the recipe and the suite th
 suites 1.1 and 1.2 share contract 1 and a problem keeps its hash across them.
 _Avoid_: benchmark, the registry, test set
 
+**Pipeline**:
+The steps that write the released files: readings merged into the registry, the registry's
+fits and measurements, its rows admitted as candidates, and the candidates' references and
+frozen problems. Each step reruns whenever its input changes.
+_Avoid_: build (disposable output), survey
+
 ### The survey
+
+**Survey**:
+The passes that found public grouped tables and read their documented models into the
+registry. Each pass runs once and is kept as evidence, where the pipeline reruns.
+_Avoid_: pipeline, census (the registry)
 
 **Tier**:
 One class of sources in the frame, read as one pass. The tiers are `R` CRAN packages, `E`
