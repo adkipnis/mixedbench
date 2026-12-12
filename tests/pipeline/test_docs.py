@@ -19,8 +19,9 @@ from pipeline.responses import RESPONSE_COLUMNS
 from pipeline.schema import ALLOWED, CANDIDATE_COLUMNS, SCREENS, TABLES
 
 ROOT = Path(__file__).resolve().parents[2]
-README = (ROOT / 'pipeline' / 'README.md').read_text()
-REGISTRY = (ROOT / 'docs' / 'registry.md').read_text()
+# UTF-8 on every platform: Windows reads cp1252 by default, which refuses registry.md
+README = (ROOT / 'pipeline' / 'README.md').read_text(encoding='utf-8')
+REGISTRY = (ROOT / 'docs' / 'registry.md').read_text(encoding='utf-8')
 HOME = {
     'registry': REGISTRY,
     'excluded': REGISTRY,
