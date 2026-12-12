@@ -150,4 +150,4 @@ if __name__ == '__main__':
         measurement.run(args.index)
     else:
         measurement.collect()
-        Summarizer(args.registry, args.survey).flush()
+        Summarizer(args.registry).flush()

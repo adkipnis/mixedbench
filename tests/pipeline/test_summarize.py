@@ -6,9 +6,11 @@ import re
 import pandas as pd
 import pytest
 import yaml
-from conftest import FIXTURES, read_rows, run_measure
-from mixedbench.registry.row import write_csv
-from pipeline.summarize import PRACTICE, PRACTICE_FAMILIES, TEMPLATE
+from conftest import DEPOSIT_COLUMNS, FIXTURES, read_rows, run_measure
+from mixedbench.registry.row import read_csv, write_csv
+from pipeline.flat import SCREEN_COLUMNS, STRATA
+from pipeline.schema import CANDIDATE_COLUMNS, EXCLUDED
+from pipeline.summarize import PRACTICE, PRACTICE_FAMILIES, TEMPLATE, Summarizer
 
 QUANTILE_KEYS = ('n', 'min', 'p5', 'p10', 'p50', 'p90', 'p95', 'max')
 FACTOR_AXES = ('n_groups', 'group_size_min', 'group_size_p10', 'group_size_p50', 'group_size_p90', 'group_size_max', 'singleton_share', 'cv', 'alpha')  # fmt: skip
@@ -271,15 +273,23 @@ def test_summary_axis_tables_end_with_a_flat_row_where_the_axis_has_one(merger):
 
 
 def write_flat_bookkeeping(merger) -> None:
-    """The flat pass's files in the survey: a frame of three read tables, two flagged, and one
-    prescreened; two responses, one found not flat; three verdicts, one on a copy that has left
-    the frame; the shares of the hand sample, the response check and its recheck."""
-    screen = [
-        ('plain.csv', 'read', 'no'), ('sparse.csv', 'read', 'yes'), ('stored.csv', 'read', 'yes'),
-        ('labels.csv', 'prescreened', 'no'),
+    """The flat sample's files: a frame of three read tables, two flagged, and one
+    prescreened, filed in candidates.csv and excluded.csv and screened in flat_screen.csv; two
+    responses, one found not flat; three verdicts, one on a copy that has left the frame; the
+    shares of the hand sample, the response check and its recheck."""
+    screened = [
+        ('plain.csv', 'pass', 'no'), ('sparse.csv', 'pass', 'yes'), ('stored.csv', 'pass', 'yes'),
+        ('labels.csv', 'no repeated column', 'no'),
     ]  # fmt: skip
-    screened = pd.DataFrame(screen, columns=['object', 'stratum', 'flagged'])
-    write_csv(screened, merger.registry / 'flat_screen.csv')
+    objects, screens, flagged = zip(*screened)
+    filed = pd.DataFrame({'tier': 'R', 'source': 'pens', 'object': objects})
+    candidates = filed.assign(screen=screens).reindex(columns=CANDIDATE_COLUMNS, fill_value='')
+    write_csv(candidates, merger.registry / 'candidates.csv')
+    excluded = filed.assign(reason='no grouping structure', detail='')
+    write_csv(excluded[list(EXCLUDED.columns)], merger.registry / 'excluded.csv')
+    strata = [STRATA[screen] for screen in screens]
+    screen = filed.assign(stratum=strata, words='', id_columns='', integer_columns='', flagged=flagged)  # fmt: skip
+    write_csv(screen[list(SCREEN_COLUMNS)], merger.registry / 'flat_screen.csv')
     responses = [('plain.csv', 'its help page'), ('labels.csv', 'NOT FLAT: names repeat')]
     write_csv(pd.DataFrame(responses, columns=['object', 'evidence']), merger.registry / 'flat_responses.csv')  # fmt: skip
     verdicts = [('sparse.csv', 'flat'), ('stored.csv', 'wide'), ('folded.csv', 'wide')]
@@ -317,3 +327,38 @@ def test_summary_closes_with_the_flat_samples_corpus_type_mix_and_statistics(mer
     responses = table_rows(section, 'The named responses', '| statistic |')
     assert [row[0] for row in responses] == list(RESPONSE_AXES)
     assert responses[0] == ['response_K', '1', '3', '3', '3', '3', '3', '3', '3']
+
+
+def test_the_summary_refuses_a_screen_the_frame_has_moved_away_from(merger):
+    """The flat section counts the screen's flags, so a table filed out of the frame after the
+    screen ran would leave stale counts in the summary."""
+    write_flat_bookkeeping(merger)
+    merger.merge(FIXTURES / 'registry_herds.csv')
+    run_measure(merger)
+    excluded = read_csv(merger.registry / 'excluded.csv')
+    write_csv(excluded[excluded['object'] != 'plain.csv'], merger.registry / 'excluded.csv')
+    with pytest.raises(ValueError, match='1 screened tables outside the frame:\npens plain.csv$'):
+        Summarizer(merger.registry).flush()
+
+
+def test_summary_counts_tier_ds_links_files_exclusions_and_papers(merger):
+    """Tier D's loss by cause, from the deposit files: three links over three papers, one dead;
+    four listed files, two of the data files not pulled; and the one paper whose file reached the
+    registry as herds, with its two rows."""
+    files = [
+        ('p1', 'L1', 'ok', 'herds.csv', 'data', '', 'herds'),
+        ('p1', 'L1', 'ok', 'paper.pdf', 'paper', '', ''),
+        ('p2', 'L2', 'ok', 'big.csv', 'data', 'too large', ''),
+        ('p2', 'L2', 'ok', 'bigger.csv', 'data', 'too large', ''),
+        ('p3', 'L3', 'dead', '', '', '', ''),
+    ]
+    write_csv(pd.DataFrame(files, columns=DEPOSIT_COLUMNS), merger.registry / 'deposit_files.csv')
+    merger.merge(FIXTURES / 'registry_herds.csv')
+    run_measure(merger)
+    summary = (merger.registry / 'SUMMARY.md').read_text()
+    assert (
+        '- Links: 3 over 3 papers; by status ok 2, dead 1.\n'
+        '- Listed files: 4; by role data 3, paper 1; data files not pulled: too large 2.\n'
+        '- Objects excluded: 0 (none).\n'
+        '- Papers with a registry row: 1, over 2 rows.\n'
+    ) in summary

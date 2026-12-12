@@ -269,4 +269,4 @@ if __name__ == '__main__':
     from pipeline.summarize import Summarizer
 
     FlatSample(ROOT / 'registry').measure()
-    Summarizer(ROOT / 'registry', ROOT / 'registry').flush()
+    Summarizer(ROOT / 'registry').flush()

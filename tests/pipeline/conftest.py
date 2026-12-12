@@ -39,7 +39,7 @@ from pipeline.flat import (
 from pipeline.groups import COLUMN_FACTOR_COLUMNS
 from pipeline.measure import Measurement, Measurer
 from pipeline.merge import Merger
-from pipeline.schema import EXCLUDED, FLAT_RESPONSES, FLAT_VERDICTS, REGISTRY
+from pipeline.schema import CANDIDATE_COLUMNS, EXCLUDED, FLAT_RESPONSES, FLAT_VERDICTS, REGISTRY
 from pipeline.summarize import AGREEMENTS, Summarizer
 
 HERE = Path(__file__).resolve().parent
@@ -103,19 +103,26 @@ def run_measure(merger: Merger) -> None:
     for index in range(len(measurement.rows)):
         measurement.run(index)
     measurement.collect()
-    Summarizer(merger.registry, merger.registry).flush()
+    Summarizer(merger.registry).flush()
 
 
 def read_rows(path: Path) -> list[dict]:
     return read_csv(path).to_dict('records')
 
 
+# the columns of deposit_files.csv the summary reads
+DEPOSIT_COLUMNS = ('paper_id', 'link', 'status', 'file', 'role', 'reason', 'label')
+
+
 def empty_registry(dir: Path) -> None:
     """The repository's registry/ always holds the files no merge writes: registry.csv and
-    excluded.csv before the first merge, fits.csv, the flat sample's files and its hand checks.
-    A scratch one starts with them empty, each hand check with no table drawn."""
+    excluded.csv before the first merge, the candidates and Tier D's deposit files, fits.csv,
+    the flat sample's files and its hand checks. A scratch one starts with them empty, each hand
+    check with no table drawn."""
     for table in (REGISTRY, EXCLUDED, FLAT_VERDICTS, FLAT_RESPONSES):
         write_csv(pd.DataFrame(columns=table.columns), dir / f'{table.name}.csv')
+    write_csv(pd.DataFrame(columns=CANDIDATE_COLUMNS), dir / 'candidates.csv')
+    write_csv(pd.DataFrame(columns=DEPOSIT_COLUMNS), dir / 'deposit_files.csv')
     write_csv(pd.DataFrame(columns=FIT_COLUMNS), dir / 'fits.csv')
     write_csv(pd.DataFrame(columns=FLAT_COLUMNS), dir / 'flat.csv')
     write_csv(pd.DataFrame(columns=FLAT_COLUMN_COLUMNS), dir / 'flat_columns.csv')
