@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import json
 import random
-import socket
 import tempfile
+from collections.abc import Callable
 from dataclasses import fields, replace
 from datetime import date
 from pathlib import Path
@@ -21,7 +21,7 @@ import pandas as pd
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from mixedbench.contract import Problem, contract_hash, load, materialize
+from mixedbench.contract import Problem, contract_hash, load, materialize, stored_hash
 from mixedbench.registry.row import Row, SlopeTerm
 
 ROW = Row(
@@ -73,11 +73,6 @@ def assert_same_problem(loaded: Problem, built: Problem) -> None:
             assert getattr(loaded, field.name) == getattr(built, field.name), field.name
 
 
-def stored_hash(cache: Path) -> str:
-    [record] = cache.glob('problems/*/problem.json')
-    return json.loads(record.read_text())['hash']
-
-
 # ==============================================================================================
 # the round trip
 # ==============================================================================================
@@ -94,7 +89,7 @@ def test_a_loaded_problem_equals_the_built_one_and_carries_the_written_hash(
     written = materialize(built, tmp_path)
     loaded = load(built.id, tmp_path)
     assert_same_problem(loaded, built)
-    assert written == stored_hash(tmp_path) == contract_hash(loaded)
+    assert written == stored_hash(built.id, tmp_path) == contract_hash(loaded)
 
 
 def test_a_factor_of_dates_is_written_with_iso_levels_and_loads_back(tmp_path: Path) -> None:
@@ -115,17 +110,13 @@ def test_a_factor_of_dates_is_written_with_iso_levels_and_loads_back(tmp_path: P
     assert written == contract_hash(loaded)
 
 
-def refuse_network(*args, **kwargs) -> None:
-    raise AssertionError('load opened a socket')
-
-
-def test_loading_needs_only_the_two_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_loading_needs_only_the_two_files(tmp_path: Path, cut_network: Callable[[], None]) -> None:
     """A suite user needs the loader once per machine (ADR 0003): a cache holding nothing but
     the problem's files loads with every socket refused, no source tree and no `Loader`."""
     built = fixture_problem()
     materialize(built, tmp_path)
     assert {p.name for p in tmp_path.rglob('*') if p.is_file()} == {'table.parquet', 'problem.json'}
-    monkeypatch.setattr(socket, 'socket', refuse_network)
+    cut_network()
     assert_same_problem(load(built.id, tmp_path), built)
 
 
