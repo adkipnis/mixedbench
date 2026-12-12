@@ -45,6 +45,7 @@ class Driver:
 
     def __init__(self, candidates: Path, dir: Path) -> None:
         self.candidates = read_csv(candidates)
+        self.listed = list(zip(self.candidates['id'], self.candidates['contract_hash']))
         self.dir = dir
 
     # ---------------------------------------------------------------------------------
@@ -70,30 +71,28 @@ class Driver:
         """Writes the outcome row of every candidate's record, in list order.
         Raises while a candidate has no record of its listed contract hash."""
         records = self._records()
-        listed = list(zip(self.candidates['id'], self.candidates['contract_hash']))
-        missing = [id for id, hash in listed if (id, hash) not in records]
+        missing = [id for id, hash in self.listed if (id, hash) not in records]
         if missing:
             first = ', '.join(missing[:5])
             raise ValueError(
-                f'{len(missing)} of {len(listed)} candidates have no record of their listed '
+                f'{len(missing)} of {len(self.listed)} candidates have no record of their listed '
                 f'contract hash, among them {first}'
             )
         columns = [field.name for field in fields(Outcome)]
-        rows = [records[candidate] for candidate in listed]
+        rows = [records[candidate] for candidate in self.listed]
         table = pd.DataFrame(rows, columns=columns)
         # integers, though a run that ended at the cap or an error counts no divergences
         table = table.astype({'divergences': 'Int64'})
         write_csv(table, file)
 
-    def freeze(self, references: Path, file: Path) -> None:
+    def freeze(self, records: Path, file: Path) -> None:
         """Writes the candidates whose run passed, in list order with the list's columns.
-        Raises where `references` was collected for another list."""
-        records = read_csv(references)
-        listed = list(zip(self.candidates['id'], self.candidates['contract_hash']))
-        recorded = list(zip(records['id'], records['contract_hash']))
-        if recorded != listed:
-            raise ValueError(f'{references} records another candidate list: collect it again')
-        passed = (records['outcome'] == 'passed').to_numpy()
+        Raises where `records` was collected for another list."""
+        collected = read_csv(records)
+        recorded = list(zip(collected['id'], collected['contract_hash']))
+        if recorded != self.listed:
+            raise ValueError(f'{records} records another candidate list: collect it again')
+        passed = (collected['outcome'] == 'passed').to_numpy()
         write_csv(self.candidates[passed], file)
 
     def _records(self) -> dict[tuple[str, str], dict]:
