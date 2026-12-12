@@ -27,28 +27,15 @@ if TYPE_CHECKING:  # only a type: measure.py imports this module
 # globals
 # =====================================================================================
 CONDITIONS = ('condition_doc', 'condition_all')
-DIMENSION_COLUMNS = (
-    *IDENTITY, 'factor', 'n_factors', 'relation', 'd_doc', 'd_all', *CONDITIONS, 'n_obs',
+# a grouping factor's sizes
+GROUP_SIZE_STATISTICS = (
     'n_groups', 'group_size_min', 'group_size_p10', 'group_size_p50', 'group_size_p90',
     'group_size_max', 'singleton_share', 'cv', 'alpha',
 )  # fmt: skip
-
-
-def fit_alpha(sizes: pd.Series) -> float:
-    """The concentration of a symmetric Dirichlet matched to the group-size proportions by
-    their variance, Var(p) = (1 − 1/m) / (m (m α + 1)) solved for α. Balanced sizes give inf."""
-    m = len(sizes)
-    p = sizes / sizes.sum()
-    variance = float(((p - 1 / m) ** 2).mean())
-    if variance == 0:
-        return float('inf')
-    return ((1 - 1 / m) / (m * variance) - 1) / m
-
-
-def pick_observed(values: pd.Series, q: float) -> int | float:
-    """The observed value at or below the level under p50, at or above from p50 on."""
-    v = values.quantile(q, interpolation='higher' if q >= 0.5 else 'lower')
-    return int(v) if float(v).is_integer() else float(v)
+DIMENSION_COLUMNS = (
+    *IDENTITY, 'factor', 'n_factors', 'relation', 'd_doc', 'd_all', *CONDITIONS, 'n_obs',
+    *GROUP_SIZE_STATISTICS,
+)  # fmt: skip
 
 
 # =====================================================================================
@@ -96,7 +83,7 @@ def measure_condition_indexes(measurer: Measurer) -> dict:
 
 def _measure_condition(row: Row, table: pd.DataFrame) -> float:
     """The condition index of the row's design, inf without building it when its coded columns
-    before the contract's drop outnumber its rows, as the flat pass measures a design too wide
+    before the contract's drop outnumber its rows, as the flat sample measures a design too wide
     to drop."""
     columns, rows = Problem.count_columns(row, table)
     if columns > rows:
@@ -109,10 +96,6 @@ def compute_condition_index(design: pd.DataFrame) -> float:
     """σ_max / σ_min of a standardized design with each column scaled to unit length
     (Belsley, Kuh and Welsch 1980), inf when rank-deficient."""
     n, d = design.shape
-    # more columns than rows are dependent, and so wide a design is costly to scale and takes
-    # hours to decompose
-    if d > n:
-        return float('inf')
     scaled = (design / np.sqrt((design**2).sum())).to_numpy()
     singular = np.linalg.svd(scaled, compute_uv=False)  # (d,), descending
     # numpy's matrix_rank rule on the same singular values, so a wide design is decomposed once
@@ -137,3 +120,20 @@ def measure_group_sizes(measurer: Measurer, grouping_factor: str) -> dict:
         'cv': round(float(np.std(sizes) / np.mean(sizes)), 4),
         'alpha': round(fit_alpha(sizes), 4),
     }
+
+
+def fit_alpha(sizes: pd.Series) -> float:
+    """The concentration of a symmetric Dirichlet matched to the group-size proportions by
+    their variance, Var(p) = (1 − 1/m) / (m (m α + 1)) solved for α. Balanced sizes give inf."""
+    m = len(sizes)
+    p = sizes / sizes.sum()
+    variance = float(((p - 1 / m) ** 2).mean())
+    if variance == 0:
+        return float('inf')
+    return ((1 - 1 / m) / (m * variance) - 1) / m
+
+
+def pick_observed(values: pd.Series, q: float) -> int | float:
+    """The observed value at or below the level under p50, at or above from p50 on."""
+    v = values.quantile(q, interpolation='higher' if q >= 0.5 else 'lower')
+    return int(v) if float(v).is_integer() else float(v)

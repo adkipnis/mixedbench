@@ -151,7 +151,7 @@ def test_the_all_column_design_lists_the_documented_covariates_first(herds, rows
 
 
 def test_a_design_wider_than_its_rows_keeps_an_infinite_condition_index(herds, rows):
-    """As in the flat pass, which cannot afford the drop on its widest tables, a design whose
+    """As in the flat sample, which cannot afford the drop on its widest tables, a design whose
     coded columns outnumber its rows is singular by count, though the drop would leave a square
     one. On the first two cows of each of the five herds, model 2's every measured column codes
     eleven columns with the intercept for nine rows, its documented design four."""
@@ -166,19 +166,16 @@ def test_a_design_wider_than_its_rows_keeps_an_infinite_condition_index(herds, r
     [
         ({'Intercept': [1.0] * 4, 'x': [0.0, 0.0, 0.0, 1.0]}, 1.7321),
         ({'Intercept': [1.0] * 4, 'x': [2.0, 2.0, 2.0, 2.0]}, np.inf),
-        ({'Intercept': [1.0, 1.0], 'x': [0.0, 1.0], 'z': [3.0, -1.0]}, np.inf),
     ],
     ids=[
         'gram-eigenvalues-3/2-and-1/2',
         'a-constant-repeats-the-intercept',
-        'more-columns-than-rows-are-dependent-whatever-their-values',
     ],
 )
 def test_the_condition_index_of_a_design_frame(design, condition):
-    """The flat pass builds designs that have no registry row, so the index takes the design
+    """The flat sample builds designs that have no registry row, so the index takes the design
     itself. Scaled to unit length, the intercept and x = (0, 0, 0, 1) have the Gram matrix
-    [[1, 1/2], [1/2, 1]], whose eigenvalues 3/2 and 1/2 give the index √3. A wider design needs
-    no decomposition, and a flat table's date strings give tens of thousands of contrasts."""
+    [[1, 1/2], [1/2, 1]], whose eigenvalues 3/2 and 1/2 give the index √3."""
     assert dimensions.compute_condition_index(pd.DataFrame(design)) == condition
 
 
