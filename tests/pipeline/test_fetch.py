@@ -1,25 +1,15 @@
-"""The weekly fetch (#25): every source a registry object loads from, fetched through the loader
-with checksum verification, each failing source reported once by its label (ADR 0003)."""
+"""The weekly fetch: every source a registry object loads from, fetched through the loader with
+checksum verification, each failing source reported once by its label."""
 
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
+import time
 
 from mixedbench.datasets import Loader, ManifestRow, Source
-from pipeline.fetch import WeeklyFetch
+from pipeline.fetch import find_failures
 
 TABLE = b'group,y\na,1\nb,2\n'
-
-
-class Server:
-    """Answers the URLs it holds and None to any other, as the loader tests' server."""
-
-    def __init__(self, files: dict[str, bytes]) -> None:
-        self.files = files
-
-    def __call__(self, url: str) -> bytes | None:
-        return self.files.get(url)
 
 
 def sha(data: bytes) -> str:
@@ -35,10 +25,18 @@ def url_source(label: str, checksum: str) -> Source:
     return Source(kind='url', name=url(label), pin=checksum, checksum=checksum)
 
 
-def test_the_wrong_checksum_and_the_missing_source_are_reported_and_nothing_else(tmp_path):
+def skip_sleep(seconds: float) -> None:
+    pass
+
+
+def test_the_wrong_checksum_and_the_missing_source_are_reported_and_nothing_else(
+    tmp_path, monkeypatch
+):
     """The script's verdict: a served file whose digest differs from its pin and a file the
     host no longer has fail; a good source passes, and a pinned source no registry object
-    loads from is never fetched, so its absence opens no issue."""
+    loads from is never fetched, so its absence opens no issue. The loader's retries skip their
+    waits."""
+    monkeypatch.setattr(time, 'sleep', skip_sleep)
     sources = {
         'good': url_source('good', sha(TABLE)),
         'tampered': url_source('tampered', '0' * 64),
@@ -49,9 +47,8 @@ def test_the_wrong_checksum_and_the_missing_source_are_reported_and_nothing_else
     manifest = {}
     for label in registered:
         manifest[sources[label], f'{label}.csv'] = ManifestRow(f'{label}.csv', sha(TABLE))
-    server = Server({url('good'): TABLE, url('tampered'): TABLE})
-    weekly = WeeklyFetch(sources, Loader(tmp_path, fetch=server, manifest=manifest))
-    failures = weekly.failures()
+    served = {url('good'): TABLE, url('tampered'): TABLE}
+    failures = find_failures(sources, Loader(tmp_path, fetch=served.get, manifest=manifest))
     assert set(failures) == {'tampered', 'gone'}
     assert 'checksum' in failures['tampered']
     assert 'not at' in failures['gone']
