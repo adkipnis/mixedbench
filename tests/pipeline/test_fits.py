@@ -143,7 +143,7 @@ def merged_herds(
     return Fitter(merger.registry, merger.loader, merger.registry / 'fits')
 
 
-def test_the_pass_collects_a_row_per_factor_of_every_row_it_fits(merger):
+def test_the_collect_writes_a_row_per_factor_of_every_row_it_fits(merger):
     """One run per row with a continuous, binary or count response, its records in a directory
     of its own until the collect writes them into fits.csv in registry order."""
     fitter = merged_herds(merger, 'weight by breed, a herd nested in its region')
@@ -160,7 +160,7 @@ def test_the_pass_collects_a_row_per_factor_of_every_row_it_fits(merger):
 
 
 def test_the_collect_refuses_a_row_never_run(merger):
-    """Every row the pass fits is accounted for: a missing run is no row to leave out."""
+    """Every row the step fits is accounted for: a missing run is no row to leave out."""
     fitter = merged_herds(merger, 'weight by breed, a herd nested in its region')
 
     with pytest.raises(FileNotFoundError):
@@ -209,7 +209,7 @@ def test_a_run_fits_the_rows_its_source_fitted(merger):
     assert fits[['factor', 'n_obs']].values.tolist() == [['herd', '27']]
 
 
-def test_a_preparation_names_a_row_the_pass_fits(merger):
+def test_a_preparation_names_a_row_the_step_fits(merger):
     """A preparation of a row no fit takes, mistyped or of a binomial row, would go unused."""
     preparation = {
         'source': 'herds',

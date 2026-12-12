@@ -304,10 +304,9 @@ def write_flat_bookkeeping(merger) -> None:
 
 
 def test_summary_closes_with_the_flat_samples_corpus_type_mix_and_statistics(merger):
-    """The flat sample's section reads how the sample came to be from the survey's
-    bookkeeping at measurement time, then shows its type mix and the flat quantiles of the condition
-    index, the column statistics and the response statistics, whose tables above have no flat
-    row."""
+    """The flat sample's section reads how the sample came to be from its files at measurement
+    time, then shows its type mix and the flat quantiles of the condition index, the column
+    statistics and the response statistics, whose tables above have no flat row."""
     copy_flat_files(merger)
     write_flat_bookkeeping(merger)
     merger.merge(FIXTURES / 'registry_herds.csv')

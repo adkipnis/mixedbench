@@ -1,5 +1,5 @@
 """The Measurer: the rows a registry row measures, its composite grouping factors and the codes
-of a column's present levels, each through the measured file that shows it. The pass: a run per
+of a column's present levels, each through the measured file that shows it. The measurement: a run per
 registry row, collected into the measured files."""
 
 import subprocess
@@ -62,8 +62,8 @@ def test_a_level_no_measured_row_holds_leaves_no_gap_in_the_codes(herds, rows):
     pd.testing.assert_frame_equal(gapped, measured_column_factors(compact, rows[0]).loc['parity'])
 
 
-def test_the_measure_pass_writes_a_dimension_row_per_factor_and_a_column_row_per_column(merger):
-    """No measured number is typed: the measure pass loads every registry row's table and
+def test_the_measurement_writes_a_dimension_row_per_factor_and_a_column_row_per_column(merger):
+    """No measured number is typed: the measurement loads every registry row's table and
     writes one dimension row per grouping factor and one column row per covariate column
     (#18)."""
     merger.merge(FIXTURES / 'registry_herds.csv')
@@ -88,7 +88,7 @@ def test_the_measure_pass_writes_a_dimension_row_per_factor_and_a_column_row_per
     assert len(column_rows) == 10
 
 
-def test_the_measure_pass_writes_the_released_headers_and_a_left_out_statistic_as_blank(merger):
+def test_the_measurement_writes_the_released_headers_and_a_left_out_statistic_as_blank(merger):
     """column_factors.csv and factor_pairs.csv carry their released headers, and dimensions.csv
     the two condition numbers after d_all. The nested region and herd pair has no empty-cell
     share, written as a blank cell (#99, #100)."""
@@ -111,7 +111,7 @@ def test_the_measure_pass_writes_the_released_headers_and_a_left_out_statistic_a
 
 
 def merged_herds(merger) -> Measurement:
-    """The pass over the scratch registry of the two herds rows."""
+    """The measurement over the scratch registry of the two herds rows."""
     merger.merge(FIXTURES / 'registry_herds.csv')
     return Measurement(merger.registry, merger.loader, merger.registry / 'measure')
 

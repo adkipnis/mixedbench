@@ -445,12 +445,12 @@ def test_a_dropped_shard_moves_an_object_from_the_exclusions_to_the_registry(mer
     assert list(problems['problem']) == ['not in registry.csv or excluded.csv']
 
 
-def test_a_dropped_object_the_census_no_longer_enumerates_leaves_every_file(merger):
+def test_a_dropped_object_the_loader_no_longer_enumerates_leaves_every_file(merger):
     """A re-pull can stop enumerating an excluded object (base R's beaver1 once beavers.R
     reads as one object, #14); nothing can re-file it, so dropping it deletes its key."""
     gone = {'source': 'cattle', 'object': 'cattle.old', 'reason': 'no grouping structure', 'detail': ''}  # fmt: skip
     merger.merge(write_shard(merger.registry / 'shards' / 'excluded_gone.csv', [gone]))
-    drop = {'source': 'cattle', 'object': 'cattle.old', 'reason': 'no longer a census object'}
+    drop = {'source': 'cattle', 'object': 'cattle.old', 'reason': 'no longer enumerated'}
     merger.merge(write_shard(merger.registry / 'shards' / 'dropped_gone.csv', [drop]))
     assert read_rows(merger.registry / 'excluded.csv') == []
     assert read_rows(merger.registry / 'dropped.csv') == []
@@ -538,13 +538,13 @@ def test_a_verdict_shard_merges_with_its_tier_filled_in(merger):
         ({'evidence': ''}, 'evidence', 'required'),
         ({'object': 'cattle.old'}, 'object', 'not in registry.csv or excluded.csv'),
     ],
-    ids=['a-verdict-outside-the-glossary', 'no-evidence', 'an-object-the-census-lacks'],
+    ids=['a-verdict-outside-the-glossary', 'no-evidence', 'an-object-never-filed'],
 )
 def test_a_verdict_outside_the_vocabulary_or_on_an_unknown_object_is_refused_naming_the_row(
     merger, edit, column, problem
 ):
     """Checked as a dropped shard is: the glossary's three verdicts, a line of evidence each,
-    and an object the census holds."""
+    and an object registry.csv or excluded.csv holds."""
     merger.merge(FIXTURES / 'excluded_cattle.csv')
     verdict = VERDICT | edit
     problems = refusal(merger, write_shard(merger.registry / 'shards' / 'flat_bad.csv', [verdict]))
@@ -593,7 +593,7 @@ def test_a_response_shard_merges_with_its_tier_filled_in(merger, reading):
     ids=[
         'no-response',
         'no-evidence',
-        'an-object-the-census-lacks',
+        'an-object-never-filed',
         'no-column-of-the-table',
         'a-named-response-without-its-type',
         'a-type-outside-the-vocabulary',
@@ -603,7 +603,7 @@ def test_a_response_shard_merges_with_its_tier_filled_in(merger, reading):
 )
 def test_a_response_the_table_or_its_type_contradicts_is_refused(merger, edit, column, problem):
     """A response is a column of the loaded table or `none`, read with a line of evidence on an
-    object the census holds. A named response carries its type, checked against its column as
+    object registry.csv or excluded.csv holds. A named response carries its type, checked against its column as
     a registry row's is."""
     merger.merge(FIXTURES / 'excluded_cattle.csv')
     reading = RESPONSE | edit
