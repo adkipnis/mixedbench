@@ -3,8 +3,9 @@
 pipeline:
 ---------
 a measurer
--> each pair's holders                              find_holders
--> a nested pair's superior, a crossed pair's empty cells  measure_pair
+-> a row per pair of its grouping factors                  measure
+-> the pair's holders                                      find_holders
+-> a nested pair's superior, a crossed pair's empty cells  _measure_pair
 """
 
 from __future__ import annotations
@@ -35,11 +36,11 @@ def measure(measurer: Measurer) -> list[dict]:
     pairs = []
     for a, b in combinations(measurer.grouping_factors, 2):
         key = {'factor_a': a, 'factor_b': b}
-        pairs.append(measurer.identity | key | measure_pair(measurer, a, b))
+        pairs.append(measurer.identity | key | _measure_pair(measurer, a, b))
     return pairs
 
 
-def measure_pair(measurer: Measurer, a: str, b: str) -> dict:
+def _measure_pair(measurer: Measurer, a: str, b: str) -> dict:
     """A nested pair's superior, blank when each holds the other; a crossed pair's empty cells."""
     holders = find_holders(measurer.table, a, b)
     if not holders:
