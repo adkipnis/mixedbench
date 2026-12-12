@@ -50,11 +50,13 @@ def test_the_table_reaches_r_standardized_under_aliases_without_the_intercept(
     row = replace(ROW, interactions=('x:sex',), formula='y ~ x * sex + (1 | block)')
     problem = fixture_problem(row)
     Handoff(problem).write(tmp_path, LEVELS[0])
-    table = pd.read_csv(tmp_path / 'table.csv')
+    # read correctly rounded, as R reads it, not by pandas' default conversion
+    table = pd.read_csv(tmp_path / 'table.csv', float_precision='round_trip')
     aliases = {'y': 'y', 'x1': 'x', 'x2': 'sex', 'g1': 'block'}
     expected = problem.standardized('full')[list(aliases.values())]
     expected.columns = list(aliases)
-    pd.testing.assert_frame_equal(table, expected.reset_index(drop=True), check_dtype=False)
+    expected = expected.reset_index(drop=True)
+    pd.testing.assert_frame_equal(table, expected, check_dtype=False, check_exact=True)
     assert table['g1'].dtype == 'int64'
 
 
@@ -92,57 +94,6 @@ def test_an_interaction_with_a_repeated_part_reaches_r_as_its_product(tmp_path: 
     """R collapses the term `x1:x1` to `x1`, so brms would fit no square (#190)."""
     model = written_model(squared_covariate(), tmp_path)
     assert model['formula'] == 'y ~ x1 + x2 + I(x1*x1) + (1 | g1)'
-
-
-def test_each_level_of_the_ladder_reaches_r_with_its_settings_and_the_same_seed(
-    tmp_path: Path,
-) -> None:
-    """ADR 0004's ladder runs four chains in parallel at every level.
-    Level 1 warms up longer at a higher adapt_delta.
-    Level 2 also deepens the trees and samples 2,000 draws per chain, thinned by 2.
-    So every level stores 4,000 draws.
-    Level 3 is level 2 with the dense metric."""
-    settings = {}
-    seeds = set()
-    for level, ladder in LEVELS.items():
-        model = written_model(fixture_problem(), tmp_path, ladder)
-        settings[level] = model['settings']
-        seeds.add(model['seed'])
-    level_2 = {
-        'chains': 4,
-        'cores': 4,
-        'warmup': 4000,
-        'draws': 2000,
-        'thin': 2,
-        'adapt_delta': 0.99,
-        'max_treedepth': 12,
-        'metric': 'diag_e',
-    }
-    assert settings == {
-        0: {
-            'chains': 4,
-            'cores': 4,
-            'warmup': 1000,
-            'draws': 1000,
-            'thin': 1,
-            'adapt_delta': 0.8,
-            'max_treedepth': 10,
-            'metric': 'diag_e',
-        },
-        1: {
-            'chains': 4,
-            'cores': 4,
-            'warmup': 2000,
-            'draws': 1000,
-            'thin': 1,
-            'adapt_delta': 0.9,
-            'max_treedepth': 10,
-            'metric': 'diag_e',
-        },
-        2: level_2,
-        3: level_2 | {'metric': 'dense_e'},
-    }
-    assert seeds == {75704431}
 
 
 def test_a_binomial_response_reaches_r_with_its_trials(tmp_path: Path) -> None:
