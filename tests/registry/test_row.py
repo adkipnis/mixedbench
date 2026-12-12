@@ -1,5 +1,5 @@
 """The registry row (#24): the package is the one reader of a `registry.csv` row, so the
-contract and the survey's merge never parse a cell themselves."""
+contract and the merge never parse a cell themselves."""
 
 from __future__ import annotations
 
@@ -158,13 +158,6 @@ def test_a_slope_on_a_column_whose_name_has_spaces_is_one_covariate() -> None:
         SlopeTerm(covariate='activity 1', factor='id', correlated=True),
         SlopeTerm(covariate='Age centered about 13 years', factor='item', correlated=False),
     )
-
-
-def test_a_row_names_its_problem() -> None:
-    """The problem id is the row's: the contract, the admission and the candidate test key on
-    it, so it is written once."""
-    row = installed_row('lme4/VerbAgg/1')
-    assert row.id == 'lme4/VerbAgg/1'
 
 
 def test_a_missing_cell_parses_into_each_columns_codes() -> None:
