@@ -18,6 +18,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from mixedbench import registry
 from mixedbench.datasets import DataObject, Loader, ManifestRow, Source, Stack, fetch
@@ -76,6 +77,34 @@ def url_source(url: str, data: bytes, **keys: str) -> Source:
     return Source(kind='url', name=url, pin=sha(data), checksum=sha(data), **keys)
 
 
+DEPOSIT_SOURCE = url_source(DEPOSIT_URL, DEPOSIT)
+WIDE_SOURCE = url_source(WIDE_URL, WIDE)
+# every download a test loads without counting what it asked
+SERVED = {
+    CURRENT: TARBALL,
+    DEPOSIT_URL: DEPOSIT,
+    WIDE_URL: WIDE,
+    EXAMPLE_ARCHIVE: EXAMPLE,
+    SCHOOLS_URL: SCHOOLS,
+    DATASETS_URL: DATASETS,
+}
+
+
+@pytest.fixture
+def loader(tmp_path) -> Loader:
+    return Loader(tmp_path, fetch=Server(SERVED))
+
+
+@pytest.fixture
+def no_wait(monkeypatch) -> None:
+    """Retries without their waits."""
+
+    def sleep(seconds):
+        pass
+
+    monkeypatch.setattr(time, 'sleep', sleep)
+
+
 def manifest_row(file: str, data: bytes) -> ManifestRow:
     return ManifestRow(file, sha(data))
 
@@ -94,7 +123,7 @@ def objects_by_name(loader: Loader, source: Source) -> dict[str, DataObject]:
     return {o.name: o for o in loader.objects(source)}
 
 
-def census(obj: DataObject) -> tuple[str, str, int | None, int | None]:
+def describe(obj: DataObject) -> tuple[str, str, int | None, int | None]:
     return (obj.file, obj.reader, obj.n_rows, obj.n_cols)
 
 
@@ -103,42 +132,40 @@ def census(obj: DataObject) -> tuple[str, str, int | None, int | None]:
 # ==============================================================================================
 
 
-def test_objects_lists_every_data_object_with_its_file_reader_and_counts(tmp_path):
-    """The census denominator: what pyreadr, pandas and the deparse reader read, an R file
+def test_objects_lists_every_data_object_with_its_file_reader_and_counts(loader):
+    """What the merge enumerates: what pyreadr, pandas and the deparse reader read, an R file
     only rdata reads (#9), and one pyreadr cannot frame (a matrix column, gamlss.data's aep)
     without counts rather than failing the source."""
-    loader = Loader(tmp_path, fetch=Server({CURRENT: TARBALL}))
     objects = objects_by_name(loader, FIXTURE)
     assert set(objects) == OBJECTS
-    assert census(objects['pets']) == ('data/pets.rda', 'pyreadr', 6, 3)
-    assert census(objects['scores']) == ('data/scores.rds', 'pyreadr', 4, 2)
-    assert census(objects['trials']) == ('data/trials.csv', 'pandas', 5, 2)
-    assert census(objects['plots']) == ('data/plots.txt', 'pandas', 4, 4)
-    assert census(objects['growth']) == ('data/growth.R', 'deparse', 8, 7)
-    assert census(objects['visits']) == ('data/visits.rda', 'rdata', 3, 2)
-    assert census(objects['wide']) == ('data/wide.rda', 'pyreadr', None, None)
+    assert describe(objects['pets']) == ('data/pets.rda', 'pyreadr', 6, 3)
+    assert describe(objects['scores']) == ('data/scores.rds', 'pyreadr', 4, 2)
+    assert describe(objects['trials']) == ('data/trials.csv', 'pandas', 5, 2)
+    assert describe(objects['plots']) == ('data/plots.txt', 'pandas', 4, 4)
+    assert describe(objects['growth']) == ('data/growth.R', 'deparse', 8, 7)
+    assert describe(objects['visits']) == ('data/visits.rda', 'rdata', 3, 2)
+    assert describe(objects['wide']) == ('data/wide.rda', 'pyreadr', None, None)
 
 
 def test_a_package_without_a_data_folder_has_no_objects(tmp_path):
-    """GLMMadaptive ships no data; the census lists nothing for it instead of failing."""
+    """GLMMadaptive ships no data; the merge lists nothing for it instead of failing."""
     nodata = tarball({'nodata/DESCRIPTION': b'Package: nodata\n'})
     url = 'https://cloud.r-project.org/src/contrib/nodata_0.1.tar.gz'
     loader = Loader(tmp_path, fetch=Server({url: nodata}))
     assert loader.objects(Source(kind='cran', name='nodata', pin='0.1')) == []
 
 
-def test_the_tree_is_the_package_below_the_tarballs_top_level_folder(tmp_path):
-    """What the survey reads beside the data (the DESCRIPTION's license, man/'s help pages)
-    sits in the tree, the archive's single top-level folder dropped as layout."""
-    tree = Loader(tmp_path, fetch=Server({CURRENT: TARBALL})).tree(FIXTURE)
+def test_the_tree_is_the_package_below_the_tarballs_top_level_folder(loader):
+    """What a reader of the source reads beside the data (the DESCRIPTION's license, man/'s
+    help pages) sits in the tree, the archive's single top-level folder dropped as layout."""
+    tree = loader.tree(FIXTURE)
     assert (tree / 'DESCRIPTION').is_file()
     assert (tree / 'man' / 'pets.Rd').is_file()
 
 
-def test_a_declared_ordered_column_keeps_its_levels_and_becomes_ordered(tmp_path):
+def test_a_declared_ordered_column_keeps_its_levels_and_becomes_ordered(loader):
     """pyreadr cannot tell an ordered factor from a plain one, so the registry declares it:
     an R factor keeps its level order, a plain column gets sorted levels."""
-    loader = Loader(tmp_path, fetch=Server({CURRENT: TARBALL}))
     scores = loader.load(FIXTURE, 'scores', types={'grade': 'ordered'})
     assert scores['grade'].dtype.ordered
     assert list(scores['grade'].cat.categories) == ['low', 'mid', 'high']
@@ -158,24 +185,19 @@ def test_archive_url_is_tried_after_a_miss(tmp_path):
         offline.objects(FIXTURE)
 
 
-def test_checksum_mismatch_is_refused(tmp_path):
+def test_checksum_mismatch_is_refused(loader):
     """The second call hits the cache, so the check must run on cache hits too."""
     good = Source(kind='cran', name='fixture', pin='1.0', checksum=sha(TARBALL))
     bad = Source(kind='cran', name='fixture', pin='1.0', checksum='0' * 64)
-    loader = Loader(tmp_path, fetch=Server({CURRENT: TARBALL}))
     assert len(loader.objects(good)) == 7
     with pytest.raises(ValueError, match='checksum'):
         loader.objects(bad)
 
 
-def test_a_download_that_misses_its_pin_stays_out_of_the_cache(tmp_path, monkeypatch):
+@pytest.mark.usefixtures('no_wait')
+def test_a_download_that_misses_its_pin_stays_out_of_the_cache(tmp_path):
     """A file in the cache is checked on every load, so a bot check served once in its place
     would fail the source until the cache is deleted. The error shows what came back."""
-
-    def sleep(seconds):
-        pass
-
-    monkeypatch.setattr(time, 'sleep', sleep)
     schools = url_source(SCHOOLS_URL, SCHOOLS, file='schools.csv')
     check = Server({SCHOOLS_URL: b'<html>bot check</html>'})
     with pytest.raises(ValueError, match='bot check'):
@@ -184,7 +206,8 @@ def test_a_download_that_misses_its_pin_stays_out_of_the_cache(tmp_path, monkeyp
     assert list(table['school']) == ['A', 'B', 'A', 'C', 'B']
 
 
-def test_a_download_that_misses_its_pin_is_fetched_again(tmp_path, monkeypatch):
+@pytest.mark.usefixtures('no_wait')
+def test_a_download_that_misses_its_pin_is_fetched_again(tmp_path):
     """highstat.com served the Ubuntu runner other bytes for zuur_zim in 2 of 5 runs and the
     pinned zip to the next request, so a mismatch is asked again before the load fails."""
     answers = [b'<html>bot check</html>', SCHOOLS]
@@ -194,10 +217,6 @@ def test_a_download_that_misses_its_pin_is_fetched_again(tmp_path, monkeypatch):
         asked.append(url)
         return answers.pop(0)
 
-    def sleep(seconds):
-        pass
-
-    monkeypatch.setattr(time, 'sleep', sleep)
     schools = url_source(SCHOOLS_URL, SCHOOLS, file='schools.csv')
     table = Loader(tmp_path, fetch=fetch).load(schools, 'schools.csv')
     assert list(table['school']) == ['A', 'B', 'A', 'C', 'B']
@@ -259,8 +278,8 @@ def test_base_r_datasets_come_from_rs_source_tarball_without_r(tmp_path):
     })  # fmt: skip
     loader = Loader(tmp_path, fetch=Server({BASE_URL: sources}))
     objects = objects_by_name(loader, BASE)
-    assert census(objects['sleep']) == ('data/sleep.R', 'deparse', 4, 2)
-    assert census(objects['lynx']) == ('data/lynx.R', 'deparse', None, None)
+    assert describe(objects['sleep']) == ('data/sleep.R', 'deparse', 4, 2)
+    assert describe(objects['lynx']) == ('data/lynx.R', 'deparse', None, None)
     assert list(loader.load(BASE, 'sleep')['group'].cat.categories) == ['1', '2']
     assert (loader.tree(BASE) / 'man' / 'sleep.Rd').is_file()
     manifest = {(BASE, 'sleep'): manifest_row('data/sleep.R', SLEEP_R)}
@@ -283,67 +302,57 @@ def test_the_pinned_r_source_tarball_holds_base_rs_data(tmp_path):
 # ==============================================================================================
 
 
-def test_a_deposit_zips_objects_are_named_by_their_path_inside_it(tmp_path):
+def test_a_deposit_zips_objects_are_named_by_their_path_inside_it(loader):
     """A data deposit: the `.csv` is the object, named by its path inside the zip, whose single
     top-level folder is layout, not content; the codebook beside it is in the tree, no object."""
-    deposit = url_source(DEPOSIT_URL, DEPOSIT)
-    loader = Loader(tmp_path, fetch=Server({DEPOSIT_URL: DEPOSIT}))
-    objects = objects_by_name(loader, deposit)
+    objects = objects_by_name(loader, DEPOSIT_SOURCE)
     assert set(objects) == {'data/schools.csv'}
-    assert census(objects['data/schools.csv']) == ('data/schools.csv', 'pandas', 5, 3)
-    table = loader.load(deposit, 'data/schools.csv')
+    assert describe(objects['data/schools.csv']) == ('data/schools.csv', 'pandas', 5, 3)
+    table = loader.load(DEPOSIT_SOURCE, 'data/schools.csv')
     assert list(table['score']) == [10.5, 12.0, 9.5, 15.0, 11.0]
-    assert (loader.tree(deposit) / 'codebook.txt').is_file()
+    assert (loader.tree(DEPOSIT_SOURCE) / 'codebook.txt').is_file()
 
 
-def test_declared_column_types_are_applied(tmp_path):
+def test_declared_column_types_are_applied(loader):
     """Delimited text carries no types, so the registry row declares them: a declared
     categorical arrives as a categorical with sorted levels (R's `factor()` default), a declared
     continuous stays numeric, an undeclared numeric column is left as pandas read it."""
-    deposit = url_source(DEPOSIT_URL, DEPOSIT)
-    loader = Loader(tmp_path, fetch=Server({DEPOSIT_URL: DEPOSIT}))
     declared = {'school': 'categorical', 'score': 'continuous'}
-    table = loader.load(deposit, 'data/schools.csv', types=declared)
+    table = loader.load(DEPOSIT_SOURCE, 'data/schools.csv', types=declared)
     assert list(table['school'].cat.categories) == ['A', 'B', 'C']
     assert list(table['school']) == ['A', 'B', 'A', 'C', 'B']
     assert table['score'].dtype.kind == 'f'
     assert table['size'].dtype.kind == 'i'
 
 
-def test_a_declared_order_becomes_the_columns_level_order(tmp_path):
+def test_a_declared_order_becomes_the_columns_level_order(loader):
     """A text column's levels sort alphabetically unless its row declares their order (#167),
     and the contract codes an ordinal response in the loaded order."""
-    deposit = url_source(DEPOSIT_URL, DEPOSIT)
-    loader = Loader(tmp_path, fetch=Server({DEPOSIT_URL: DEPOSIT}))
-    table = loader.load(deposit, 'data/schools.csv', types={'school': ('C', 'A', 'B')})
+    table = loader.load(DEPOSIT_SOURCE, 'data/schools.csv', types={'school': ('C', 'A', 'B')})
     assert table['school'].dtype.ordered
     assert list(table['school'].cat.categories) == ['C', 'A', 'B']
     assert list(table['school']) == ['A', 'B', 'A', 'C', 'B']
 
 
-def test_a_value_outside_the_declared_order_raises(tmp_path):
+def test_a_value_outside_the_declared_order_raises(loader):
     """The cast to the declared levels would turn an undeclared value missing, and the problem
     drop its rows unseen; a typo in the order or a level the source adds stops the load."""
-    deposit = url_source(DEPOSIT_URL, DEPOSIT)
-    loader = Loader(tmp_path, fetch=Server({DEPOSIT_URL: DEPOSIT}))
     with pytest.raises(ValueError, match=r"school holds \['C'\] outside its declared levels"):
-        loader.load(deposit, 'data/schools.csv', types={'school': ('A', 'B')})
+        loader.load(DEPOSIT_SOURCE, 'data/schools.csv', types={'school': ('A', 'B')})
 
 
-def test_a_stack_makes_the_long_form_one_row_per_unit_and_occasion(tmp_path):
+def test_a_stack_makes_the_long_form_one_row_per_unit_and_occasion(loader):
     """A wide table's row declares its stack (ADR 0007) and the loader returns the long form as
     R's `reshape(direction = 'long')` lays it out: the constant columns, the occasion, then the
     measures, each occasion's block of rows after the one before. A missing measure keeps its
     row, for the contract to drop; an occasion whose values are numbers arrives numeric."""
-    wide = url_source(WIDE_URL, WIDE)
-    loader = Loader(tmp_path, fetch=Server({WIDE_URL: WIDE}))
     stack = Stack(
         varying={'bdi': ('bdi.2m', 'bdi.4m'), 'wt': ('wt2', 'wt4')},
         timevar='time',
         times=('2', '4'),
         idvar='subject',
     )
-    table = loader.load(wide, 'bdi.csv', stack=stack)
+    table = loader.load(WIDE_SOURCE, 'bdi.csv', stack=stack)
     assert list(table.columns) == ['subject', 'treatment', 'bdi.pre', 'time', 'bdi', 'wt']
     assert list(table['subject']) == ['s1', 's2', 's3', 's1', 's2', 's3']
     assert list(table['time']) == [2, 2, 2, 4, 4, 4]
@@ -351,19 +360,17 @@ def test_a_stack_makes_the_long_form_one_row_per_unit_and_occasion(tmp_path):
     assert list(table['wt']) == [60, 70, 80, 61, 72, 79]
 
 
-def test_a_column_may_sit_in_two_measures_and_a_new_unit_column_numbers_the_rows(tmp_path):
+def test_a_column_may_sit_in_two_measures_and_a_new_unit_column_numbers_the_rows(loader):
     """A dyad's two ids swap between its directions, so each id column is the actor in one
     measure and the partner in the other; a unit column the table lacks numbers its rows, as
     R's `ids` does, and comes last."""
-    wide = url_source(WIDE_URL, WIDE)
-    loader = Loader(tmp_path, fetch=Server({WIDE_URL: WIDE}))
     stack = Stack(
         varying={'actor': ('a', 'b'), 'partner': ('b', 'a'), 'gift': ('gift_ab', 'gift_ba')},
         timevar='direction',
         times=('ab', 'ba'),
         idvar='dyad',
     )
-    table = loader.load(wide, 'dyads.csv', stack=stack)
+    table = loader.load(WIDE_SOURCE, 'dyads.csv', stack=stack)
     assert list(table.columns) == ['pair', 'direction', 'actor', 'partner', 'gift', 'dyad']
     assert list(table['actor']) == ['x', 'y', 'y', 'z']
     assert list(table['partner']) == ['y', 'z', 'x', 'y']
@@ -372,11 +379,10 @@ def test_a_column_may_sit_in_two_measures_and_a_new_unit_column_numbers_the_rows
     assert list(table['dyad']) == [1, 2, 1, 2]
 
 
-def test_a_factor_outside_the_measures_keeps_its_levels_in_their_order(tmp_path):
+def test_a_factor_outside_the_measures_keeps_its_levels_in_their_order(loader):
     """R's `reshape` copies the columns outside the measures as they are, so a factor's first
     level, the reference of its contrasts, stays the wide table's: HSAUR3's BtheB had lost TAU
     as the first level of its treatment."""
-    loader = Loader(tmp_path, fetch=Server({CURRENT: TARBALL}))
     stack = Stack(
         varying={'value': ('age', 'weight')},
         timevar='trait',
@@ -387,94 +393,84 @@ def test_a_factor_outside_the_measures_keeps_its_levels_in_their_order(tmp_path)
     assert list(pets['species'].cat.categories) == ['dog', 'cat', 'fish', 'bird']
 
 
-def test_declared_types_name_the_long_forms_columns(tmp_path):
+def test_declared_types_name_the_long_forms_columns(loader):
     """`types` is read after the stack: a row declares the occasion column categorical, a
     column the wide table never had."""
-    wide = url_source(WIDE_URL, WIDE)
-    loader = Loader(tmp_path, fetch=Server({WIDE_URL: WIDE}))
     stack = Stack(varying={'bdi': ('bdi.2m', 'bdi.4m')}, timevar='time', times=('2', '4'), idvar='subject')  # fmt: skip
-    table = loader.load(wide, 'bdi.csv', stack=stack, types={'time': 'categorical'})
+    table = loader.load(WIDE_SOURCE, 'bdi.csv', stack=stack, types={'time': 'categorical'})
     assert list(table['time'].cat.categories) == [2, 4]
 
 
-def test_a_declared_missing_code_reads_as_missing_in_its_column_alone(tmp_path):
+def test_a_declared_missing_code_reads_as_missing_in_its_column_alone(loader):
     """A source may write a missing value as an ordinary one, which the row declares per column
     (#210): rabe_hesketh's postnatal.dta holds -9 in its depression scores. The same value in
     a column that declares no code stays a measurement, here a change score of -9."""
-    wide = url_source(WIDE_URL, WIDE)
-    loader = Loader(tmp_path, fetch=Server({WIDE_URL: WIDE}))
     missing = {'pre': ('-9',), 'dep1': ('-9',), 'dep2': ('-9',)}
-    table = loader.load(wide, 'coded.csv', missing=missing)
+    table = loader.load(WIDE_SOURCE, 'coded.csv', missing=missing)
     assert table['pre'].isna().tolist() == [False, True, False]
     assert table['dep1'].isna().tolist() == [False, False, True]
     assert table['dep2'].isna().tolist() == [True, False, False]
     assert list(table['change']) == [-9, 3, -1]
 
 
-def test_a_declared_text_among_numbers_reads_as_missing_and_the_column_as_numbers(tmp_path):
+def test_a_declared_text_among_numbers_reads_as_missing_and_the_column_as_numbers(loader):
     """uci_349's scores hold `?` where none was recorded, so the column arrives as text: the
     code is read as missing before the types, and the column declared continuous is numeric."""
-    wide = url_source(WIDE_URL, WIDE)
-    loader = Loader(tmp_path, fetch=Server({WIDE_URL: WIDE}))
-    table = loader.load(wide, 'coded.csv', types={'score': 'continuous'}, missing={'score': ('?',)})
+    table = loader.load(
+        WIDE_SOURCE, 'coded.csv', types={'score': 'continuous'}, missing={'score': ('?',)}
+    )
     assert table['score'].dtype.kind == 'f'
     assert list(table['score'].fillna(-1)) == [55, -1, 70]
 
 
-def test_a_missing_code_names_the_long_forms_column(tmp_path):
+def test_a_missing_code_names_the_long_forms_column(loader):
     """`missing` is read after the stack, as `types` is: one entry for the measure stands for
     every occasion's column, as R2MLwiN's reading1 needs for its six reading scores."""
-    wide = url_source(WIDE_URL, WIDE)
-    loader = Loader(tmp_path, fetch=Server({WIDE_URL: WIDE}))
     stack = Stack(varying={'dep': ('dep1', 'dep2')}, timevar='visit', times=('1', '2'), idvar='subject')  # fmt: skip
-    table = loader.load(wide, 'coded.csv', stack=stack, missing={'dep': ('-9',)})
+    table = loader.load(WIDE_SOURCE, 'coded.csv', stack=stack, missing={'dep': ('-9',)})
     assert list(table['dep'].fillna(0)) == [10, 14, 0, 0, 11, 8]
     assert list(table['pre']) == [12, -9, 9, 12, -9, 9]
 
 
-def test_a_missing_code_is_read_in_a_column_named_self(tmp_path):
+def test_a_column_named_self_takes_its_missing_code_and_its_type(loader):
     """leder_2020's ratings of oneself are a column `self`, a name a keyword argument of pandas'
     `assign` cannot carry."""
-    wide = url_source(WIDE_URL, WIDE)
-    loader = Loader(tmp_path, fetch=Server({WIDE_URL: WIDE}))
-    table = loader.load(wide, 'coded.csv', missing={'self': ('-9',)})
+    missing = {'self': ('-9',)}
+    table = loader.load(WIDE_SOURCE, 'coded.csv', types={'self': 'categorical'}, missing=missing)
     assert table['self'].isna().tolist() == [False, True, False]
+    assert isinstance(table['self'].dtype, pd.CategoricalDtype)
 
 
-def test_a_missing_code_among_a_factors_levels_is_no_level_any_more(tmp_path):
+def test_a_missing_code_among_a_factors_levels_is_no_level_any_more(loader):
     """A survey file may keep a non-answer as a level of a factor (`dk/refused` in Pew's
     income): the declared code is read as missing and leaves the levels, which keep their
     order, so the contract codes no level without a row."""
-    loader = Loader(tmp_path, fetch=Server({CURRENT: TARBALL}))
     pets = loader.load(FIXTURE, 'pets', missing={'species': ('fish',)})
     assert list(pets['species'].cat.categories) == ['dog', 'cat', 'bird']
     assert pets['species'].isna().sum() == 1
 
 
-def test_git_source_is_fetched_as_an_archive_at_its_revision(tmp_path):
+def test_git_source_is_fetched_as_an_archive_at_its_revision(loader):
     """A repository pinned to a revision comes as GitHub's archive tarball of that revision, so
     one fetch serves every file and README; the pinned path narrows the objects to its folder."""
-    loader = Loader(tmp_path, fetch=Server({EXAMPLE_ARCHIVE: EXAMPLE}))
     objects = objects_by_name(loader, EXAMPLE_GIT)
     assert set(objects) == {'data/radon.csv'}
-    assert census(objects['data/radon.csv']) == ('data/radon.csv', 'pandas', 5, 3)
+    assert describe(objects['data/radon.csv']) == ('data/radon.csv', 'pandas', 5, 3)
 
 
-def test_url_without_a_suffix_is_saved_under_the_file_the_frame_names(tmp_path):
+def test_url_without_a_suffix_is_saved_under_the_file_the_frame_names(loader):
     """figshare and OSF serve a file from a URL whose path has no suffix, so the frame says
     what the download is (`file`); the object is named after it and read by that suffix."""
     schools = url_source(SCHOOLS_URL, SCHOOLS, file='schools.csv')
-    loader = Loader(tmp_path, fetch=Server({SCHOOLS_URL: SCHOOLS}))
     assert set(objects_by_name(loader, schools)) == {'schools.csv'}
     table = loader.load(schools, 'schools.csv')
     assert list(table['school']) == ['A', 'B', 'A', 'C', 'B']
 
 
-def test_arrow_files_in_a_tarball_from_a_suffixless_url_load(tmp_path):
+def test_arrow_files_in_a_tarball_from_a_suffixless_url_load(loader):
     """MixedModels.jl ships its datasets as one OSF tarball of Arrow files; the frame names the
     download `datasets.tar.gz`, which is extracted, and each `.arrow` is an object."""
     datasets = url_source(DATASETS_URL, DATASETS, file='datasets.tar.gz')
-    loader = Loader(tmp_path, fetch=Server({DATASETS_URL: DATASETS}))
     objects = objects_by_name(loader, datasets)
     assert set(objects) == {'kb07.arrow'}
     table = loader.load(datasets, 'kb07.arrow')
@@ -564,6 +560,7 @@ def _http_error(code: int) -> urllib.error.HTTPError:
         ),
     ],
 )
+@pytest.mark.usefixtures('no_wait')
 def test_fetch_waits_and_retries_a_throttled_download(monkeypatch, errors):
     """The default fetch waits the `Retry-After` seconds, or ten, and tries again up to five
     times instead of failing the pull."""
@@ -575,11 +572,7 @@ def test_fetch_waits_and_retries_a_throttled_download(monkeypatch, errors):
             raise answer
         return answer
 
-    def sleep(seconds):
-        pass
-
     monkeypatch.setattr(urllib.request, 'urlopen', urlopen)
-    monkeypatch.setattr(time, 'sleep', sleep)
     assert fetch('https://www.stata-press.com/data/r18/union.dta') == b'content'
 
 
