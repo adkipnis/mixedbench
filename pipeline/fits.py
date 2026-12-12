@@ -51,7 +51,8 @@ ROW_STATISTICS = (
 )  # fmt: skip
 FACTOR_STATISTICS = ('q', 'sigma2', 'icc', 'icc_adjusted')
 FIT_STATISTICS = ROW_STATISTICS + FACTOR_STATISTICS
-# max |η̂| follows the released columns and is no summary axis: it flags a saturated link for tabdgp
+# max |η̂| follows the released columns and is no summary axis: it flags a saturated link for
+# tabdgp
 FIT_COLUMNS = (
     *IDENTITY, 'factor', 'status', 'message', 'seconds', 'n_obs', 'family', 'family_doc',
     *FIT_STATISTICS, 'max_abs_eta',
@@ -59,7 +60,7 @@ FIT_COLUMNS = (
 
 
 # =====================================================================================
-# the pass: a row -> its fit -> its records -> fits.csv
+# the fits: a row -> its fit -> its records -> fits.csv
 # =====================================================================================
 class Fitter:
     """The fits of a registry's rows with a fitted response type, a directory each under `dir`."""

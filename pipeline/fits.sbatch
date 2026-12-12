@@ -1,6 +1,6 @@
 #!/bin/bash
-# one fit of the fits pass per array task: the task's index among the rows fitted (pipeline/fits.py),
-# n the registry rows with a continuous, binary or count response.
+# one fit per array task: the task's index among the rows fitted (pipeline/fits.py), n the
+# registry rows with a continuous, binary or count response.
 # submit from the repo root, the cache warm and the log directory made, the site's partition and
 # QOS on the command line:
 #   mkdir -p fits/logs

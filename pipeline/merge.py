@@ -45,6 +45,7 @@ from mixedbench.registry.row import (
     write_csv,
 )
 from pipeline import copies
+from pipeline.frame import Key, read_frame
 from pipeline.schema import (
     ALLOWED,
     LICENSES,
@@ -56,7 +57,6 @@ from pipeline.schema import (
     TABLES,
     Table,
 )
-from pipeline.frame import Key, read_frame
 
 # =====================================================================================
 # globals

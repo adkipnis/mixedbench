@@ -83,7 +83,7 @@ class Measurer:
 
 
 # =====================================================================================
-# pass: a registry row -> its measurements -> the five measured files
+# measurement: a registry row -> its measurements -> the five measured files
 # =====================================================================================
 class Measurement:
     """The measurement of a registry's rows, a records file each under `dir`."""
