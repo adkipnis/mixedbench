@@ -235,6 +235,22 @@ def test_a_generalized_fit_has_no_residual_sd_and_adds_the_family_variance(
 
 
 @pytest.mark.lme4
+def test_the_null_model_of_a_poisson_fit_reports_its_warnings_apart(tmp_path):
+    """The distribution variance of a Poisson fit comes from a second fit, the null model, whose
+    warnings join the message prefixed and leave its value in place. A count of 2.5 warns in both
+    fits, and the fit also warns of its Hessian."""
+    table = generalized('poisson').astype({'y': float})
+    table.loc[0, 'y'] = 2.5
+
+    fitted = fit(table, 'y ~ x + (1 | g)', 'poisson', tmp_path, TIMEOUT)
+
+    warned = 'non-integer x = 2.500000'
+    messages = fitted.message.split('; ')  # the fit's own warnings first, the null model's last
+    assert (messages[0], messages[-1]) == (warned, f'null model: {warned}')
+    assert fitted.sigma2_distribution is not None
+
+
+@pytest.mark.lme4
 @pytest.mark.parametrize(
     ('family', 'formula'),
     [
@@ -399,6 +415,17 @@ def test_a_fit_without_estimates_has_no_partition() -> None:
         unfitted.icc_adjusted,
     )
     assert partition == (None, None, None, None, {}, {})
+
+
+def test_a_fit_without_a_distribution_variance_has_no_share_of_a_total() -> None:
+    """A Poisson fit whose null model failed keeps its components, but the total of R² and ICC
+    lacks σ²_d."""
+    fitted = nested(sigma=None, sigma2_distribution=None)
+
+    shares = (fitted.r2_marginal, fitted.r2_conditional, fitted.icc, fitted.icc_adjusted)
+
+    assert (fitted.sigma2_fixed, fitted.sigma2_random) == (1.0, 1.5)
+    assert shares == (None, None, {}, {})
 
 
 # ==============================================================================================
