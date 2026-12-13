@@ -8,7 +8,7 @@ a measurer
 -> the response as the contract codes it                code_response
 -> the response's kind, by its type                     KINDS
 -> its missing share and the quirk statistics it takes  columns.measure_shape
--> its largest rank correlation with a covariate        columns.measure_max_abs_rho
+-> its largest rank correlation with a covariate        columns.measure_max_abs_rho_against
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pandas as pd
+from mixedbench.contract import order_levels
 from pipeline import columns
 from pipeline.columns import COLUMN_STATISTICS
 from pipeline.schema import IDENTITY
@@ -56,8 +57,8 @@ def code_response(table: pd.DataFrame, response: str, response_type: str, trials
     values = table[response]
     if response_type == 'binomial':
         return (values / table[trials]).rename(response)
-    if response_type == 'ordinal':  # a plain column orders as the loader orders a declared one
-        return values.astype('category').cat.as_ordered()
+    if response_type == 'ordinal':
+        return values.astype(pd.CategoricalDtype(order_levels(values), ordered=True))
     return values
 
 
@@ -67,11 +68,8 @@ def measure_response(
     """A coded response's marginal: its levels, missing share and quirk statistics by the kind
     its type gives, and its largest rank correlation with a column of `column_types` over the
     table's rows."""
-    response = values.name
     kind = KINDS[response_type]
     levels = '' if kind == 'continuous' else values.nunique()
-    ranked = column_types | {response: (kind, levels)}
-    table = table.assign(**{response: values})  # aligned to the table's rows
-    rho = columns.measure_max_abs_rho(table, ranked)[response]
-    measured = {'response': response, 'response_type': response_type, 'K': levels}
+    rho = columns.measure_max_abs_rho_against(values, kind, table, column_types)
+    measured = {'response': values.name, 'response_type': response_type, 'K': levels}
     return measured | columns.measure_shape(values, kind) | {'max_abs_rho': rho}

@@ -22,6 +22,7 @@ from mixedbench.contract.problem import (
     count_width,
     drop_aliased,
     find_holders,
+    order_levels,
     with_composites,
 )
 
@@ -46,6 +47,7 @@ __all__ = [
     'find_holders',
     'load',
     'materialize',
+    'order_levels',
     'stored_hash',
     'with_composites',
 ]

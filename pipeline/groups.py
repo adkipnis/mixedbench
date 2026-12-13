@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
+from mixedbench.contract import code_covariate
 from pipeline.columns import code_column
 from pipeline.schema import IDENTITY
 from pipeline.utils import measure_empty_cells
@@ -120,7 +121,7 @@ def measure_group_level_r2(
     ]
     complete = table[[column, grouping_factor, *partners]].dropna().index
     y = code_column(table[column], kind)[complete].to_numpy(float)
-    design = code_design(measurer, partners, complete)
+    design = code_design(table.loc[complete], partners)
     m = table.loc[complete, grouping_factor].nunique()
     coefficients, _, rank, _ = np.linalg.lstsq(design, y)
     p = rank - 1
@@ -133,14 +134,10 @@ def measure_group_level_r2(
     return {'group_level_r2': round(float(1 - (1 - r2) * (m - 1) / (m - p - 1)), 4)}
 
 
-def code_design(measurer: Measurer, columns: list[str], rows: pd.Index) -> np.ndarray:
-    """An intercept, a continuous column raw, any other by its level indicators but the first."""
-    coded = [pd.DataFrame({'intercept': 1.0}, index=rows)]
+def code_design(table: pd.DataFrame, columns: list[str]) -> np.ndarray:
+    """An intercept and each column coded over the table's rows as the contract codes a
+    covariate."""
+    coded = [np.ones(len(table))]
     for column in columns:
-        values = measurer.table.loc[rows, column]
-        kind, _ = measurer.column_types[column]
-        if kind == 'continuous':
-            coded.append(values.astype(float).to_frame())
-        else:
-            coded.append(pd.get_dummies(values, drop_first=True, dtype=float))
-    return pd.concat(coded, axis=1).to_numpy()
+        coded += code_covariate(table[column]).values()
+    return np.column_stack(coded)  # (n, d)
