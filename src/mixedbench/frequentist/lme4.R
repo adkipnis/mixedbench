@@ -9,6 +9,7 @@
 # lme4.R prints sessionInfo() first. Then it writes output.json back into <dir>, with lme4's
 # version and per mode:
 #   fit     how the fit ended, its seconds, warnings or error and observations,
+#           the warnings or error of a Poisson's null model, prefixed `null model:`,
 #           the fixed effects with their Wald standard errors,
 #           per random term its factor, columns, variances and correlations, sigma,
 #           per factor the random variance, the fixed predictor's variance,
@@ -24,6 +25,7 @@
 # fit:
 # -> lme4's fit of the formula, within the limit  fitWithin, callLme4
 # -> its estimates and variance components        describeFit
+# -> the distribution variance                    distributionVariance
 # -> how it ended                                 fitWithin
 # design:
 # -> lme4's design of the formula                 callLme4
@@ -41,8 +43,7 @@ FAMILY <- list(bernoulli = binomial(), poisson = poisson())
 
 UNFITTED <- list(
   n_obs = NA, fixed = setNames(list(), character()), terms = list(), sigma = NA,
-  variances = setNames(list(), character()), sigma2_fixed = NA, sd_eta = NA, max_abs_eta = NA,
-  sigma2_distribution = NA
+  variances = setNames(list(), character()), sigma2_fixed = NA, sd_eta = NA, max_abs_eta = NA
 )
 
 # =====================================================================================
@@ -69,34 +70,50 @@ readTable <- function(dir, input) {
 # the fit and its description within the time limit, its warnings kept, and how it ended:
 # the worst of ok, singular, warning, timeout and error
 fitWithin <- function(table, input) {
-  warnings <- character()
   start <- Sys.time()
   # within this call: set at the script's top level, the limit would end with its own line
   setTimeLimit(elapsed = input$timeout, transient = TRUE)
   on.exit(setTimeLimit())
-  result <- withCallingHandlers(
-    tryCatch(
-      {
-        model <- suppressMessages(callLme4(table, input, lmer, glmer))
-        described <- describeFit(model, table, input$family)
-        list(described = described, singular = isSingular(model), error = character())
-      },
-      error = function(e) list(described = UNFITTED, singular = NA, error = conditionMessage(e))
-    ),
+  fitted <- withConditions({
+    model <- suppressMessages(callLme4(table, input, lmer, glmer))
+    list(model = model, described = describeFit(model, input$family), singular = isSingular(model))
+  })
+  described <- c(UNFITTED, sigma2_distribution = NA)
+  distribution <- list(warnings = character(), error = character())
+  if (length(fitted$error) == 0) {
+    # apart from the fit: a Poisson's null model may warn or fail where the fit does not
+    distribution <- withConditions(distributionVariance(fitted$value$model, table, input$family))
+    sigma2 <- if (length(distribution$error) > 0) NA else distribution$value
+    described <- c(fitted$value$described, sigma2_distribution = sigma2)
+  }
+  seconds <- as.numeric(Sys.time() - start, units = "secs")
+  status <- "ok"
+  if (isTRUE(fitted$value$singular)) status <- "singular"
+  if (length(fitted$warnings) > 0) status <- "warning"
+  if (length(fitted$error) > 0) status <- if (seconds >= input$timeout) "timeout" else "error"
+  null <- sprintf("null model: %s", c(distribution$warnings, distribution$error))
+  messages <- c(fitted$warnings, fitted$error, null)
+  # one line, for a cell of a table: a parse error points at the formula over three
+  message <- gsub("\\s*\n\\s*", " ", paste(messages, collapse = "; "))
+  c(list(status = status, seconds = seconds, message = message), described)
+}
+
+# the value of expr, its warnings kept and its error caught
+withConditions <- function(expr) {
+  warnings <- character()
+  error <- character()
+  value <- withCallingHandlers(
+    tryCatch(expr, error = function(e) {
+      error <<- conditionMessage(e)
+      NULL
+    }),
     warning = function(w) {
       # once per message: a fit can repeat one warning a hundred thousand times
       if (!(conditionMessage(w) %in% warnings)) warnings <<- c(warnings, conditionMessage(w))
       invokeRestart("muffleWarning")
     }
   )
-  seconds <- as.numeric(Sys.time() - start, units = "secs")
-  status <- "ok"
-  if (isTRUE(result$singular)) status <- "singular"
-  if (length(warnings) > 0) status <- "warning"
-  if (length(result$error) > 0) status <- if (seconds >= input$timeout) "timeout" else "error"
-  # one line, for a cell of a table: a parse error points at the formula over three
-  message <- gsub("\\s*\n\\s*", " ", paste(c(warnings, result$error), collapse = "; "))
-  c(list(status = status, seconds = seconds, message = message), result$described)
+  list(value = value, warnings = warnings, error = error)
 }
 
 # the formula through a pair of lme4's functions, the linear one for the gaussian family:
@@ -118,7 +135,7 @@ codeResponse <- function(table, formula) {
   table
 }
 
-describeFit <- function(model, table, family) {
+describeFit <- function(model, family) {
   estimates <- fixef(model)
   errors <- sqrt(diag(as.matrix(vcov(model))))
   fixed <- setNames(list(), character())  # named, so that no fixed effect writes `{}`
@@ -131,8 +148,7 @@ describeFit <- function(model, table, family) {
     sigma = if (family == "gaussian") sigma(model) else NA,
     variances = randomVariances(model),
     sigma2_fixed = var(as.vector(getME(model, "X") %*% estimates)),
-    sd_eta = sd(eta), max_abs_eta = max(abs(eta)),
-    sigma2_distribution = distributionVariance(model, table, family)
+    sd_eta = sd(eta), max_abs_eta = max(abs(eta))
   )
 }
 

@@ -55,6 +55,7 @@ class Fit:
     - `sigma2_fixed`: the variance over rows of the fixed predictor Xβ̂.
     - `sigma2_distribution`: the variance the family adds on the link scale: 0, π²/3, or
       ln(1 + 1/λ) for the Poisson (Nakagawa, Johnson and Schielzeth 2017).
+      None for a Poisson fit whose null model failed, since λ comes from it.
     - the variance partition: properties computed from these, R² and each factor's ICC over
       σ²_f + Σ σ²_g + σ²_ε + σ²_d, the adjusted ICC without σ²_f (the same authors).
     """
@@ -86,7 +87,8 @@ class Fit:
         return columns
 
     # ---------------------------------------------------------------------------------
-    # the variance partition, None or empty where the fit has no estimates
+    # the variance partition, None or empty where the fit has no estimates;
+    # its shares of the total also where the fit has no σ²_d
     # ---------------------------------------------------------------------------------
 
     @property
@@ -103,13 +105,13 @@ class Fit:
 
     @property
     def r2_marginal(self) -> float | None:
-        if not self.estimated:
+        if self.sigma2_distribution is None:
             return None
         return self.sigma2_fixed / self._sum_variances()
 
     @property
     def r2_conditional(self) -> float | None:
-        if not self.estimated:
+        if self.sigma2_distribution is None:
             return None
         return (self.sigma2_fixed + self.sigma2_random) / self._sum_variances()
 
@@ -122,7 +124,7 @@ class Fit:
         return self._compute_icc(adjusted=True)
 
     def _compute_icc(self, adjusted: bool) -> dict[str, float]:
-        if not self.estimated:
+        if self.sigma2_distribution is None:
             return {}
         total = self._sum_variances()
         if adjusted:
