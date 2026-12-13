@@ -27,7 +27,6 @@ Run from the repo root:
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 
 import pandas as pd
@@ -38,6 +37,7 @@ from pipeline import columns, dimensions, groups, pairs, responses
 from pipeline.frame import read_frame
 from pipeline.schema import IDENTITY
 from pipeline.summarize import Summarizer
+from pipeline.utils import read_records, write_records
 
 HERE = Path(__file__).parent
 # each measured file's name -> the function that measures a row's records into it, and its
@@ -106,21 +106,18 @@ class Measurement:
             self.sources[row.source], row.object, row.types, row.stack, row.missing
         )
         measurer = Measurer(table, row)
-        measured = {'cells': self.cells[index]}
+        measured = {}
         for name, (measure, _) in MEASURED.items():
             measured[name] = measure(measurer)
         self.dir.mkdir(parents=True, exist_ok=True)
-        records.write_text(json.dumps(measured, indent=2))
+        write_records(records, self.cells[index], measured)
 
     def collect(self) -> None:
         """Writes every row's records into the five measured files in registry order, then the
         summary. Raises where a row was never run or changed since its run."""
         measured = {name: [] for name in MEASURED}
         for row, cells in zip(self.rows, self.cells):
-            records = json.loads(self.find_records(row).read_text())
-            changed = [column for column in cells if records['cells'].get(column) != cells[column]]
-            if changed:
-                raise ValueError(f'{row.id}: {", ".join(changed)} changed since its run; rerun it')
+            records = read_records(self.find_records(row), cells)
             for name in MEASURED:
                 measured[name] += records[name]
         for name, (_, header) in MEASURED.items():
