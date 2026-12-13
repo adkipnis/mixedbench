@@ -207,6 +207,19 @@ def test_max_abs_rho_is_pandas_pairwise_spearman_whatever_the_gaps(table):
     pd.testing.assert_series_equal(rho, _pandas_max_abs_rho(table))
 
 
+@pytest.mark.slow
+@settings(max_examples=300, deadline=None)
+@given(table=gappy_columns())
+def test_max_abs_rho_against_the_others_is_pandas_pairwise_spearman_whatever_the_gaps(table):
+    """A response ranks against the covariate columns alone, without their pairs among
+    themselves; it must reach pandas' value for its column in the whole table."""
+    response, *others = table.columns
+    continuous = {column: ('continuous', '') for column in others}
+    rho = columns.measure_max_abs_rho_against(table[response], 'continuous', table, continuous)
+    expected = _pandas_max_abs_rho(table)[response]
+    assert rho == expected or (np.isnan(rho) and np.isnan(expected))
+
+
 @settings(max_examples=100, deadline=None)
 @given(table=tables())
 def test_shares_and_correlations_lie_in_the_unit_interval_and_no_level_is_above_its_share(table):
