@@ -138,6 +138,14 @@ def count_width(kind: Kind, levels: int | str) -> int:
     return 1
 
 
+def order_levels(values: pd.Series) -> tuple:
+    """Returns the loaded level order.
+    A plain column orders as the loader orders a declared one."""
+    if not isinstance(values.dtype, pd.CategoricalDtype):
+        values = values.astype('category')
+    return tuple(values.cat.remove_unused_categories().cat.categories)
+
+
 def code_covariate(values: pd.Series) -> dict[str, pd.Series]:
     """Returns a covariate's design columns:
     - A continuous covariate stays raw.
@@ -152,21 +160,13 @@ def _code_by_kind(values: pd.Series, kind: Kind) -> dict[str, pd.Series]:
     column = values.name
     if kind == 'continuous':
         return {column: values.astype(float)}
-    loaded = _order_levels(values)
+    loaded = order_levels(values)
     if kind == 'binary':
         return {column: (values != loaded[0]).astype(float)}
     contrasts = {}
     for level in loaded[1:]:
         contrasts[f'{column}[{level}]'] = (values == level).astype(float)
     return contrasts
-
-
-def _order_levels(values: pd.Series) -> tuple:
-    """Returns the loaded level order.
-    A plain column orders as the loader orders a declared one."""
-    if not isinstance(values.dtype, pd.CategoricalDtype):
-        values = values.astype('category')
-    return tuple(values.cat.remove_unused_categories().cat.categories)
 
 
 def drop_aliased(coded: Coded, rows: int) -> tuple[Coded, tuple[str, ...]]:
@@ -619,7 +619,7 @@ class _Builder:
     def _code_factor(self, column: str) -> pd.Series:
         """Returns the column's 0-based codes, in the loaded level order."""
         values = self.table[column]
-        levels = _order_levels(values)
+        levels = order_levels(values)
         codes = pd.Categorical(values, categories=levels).codes
         return pd.Series(codes, index=self.table.index)
 
@@ -627,7 +627,7 @@ class _Builder:
         """Codes the response by its type. A binomial response comes with its trials."""
         values = self.table[self.row.response]  # continuous, count and binomial: as loaded
         if self.row.response_type == 'binary':  # 0/1, with the first loaded level as 0
-            first = _order_levels(values)[0]
+            first = order_levels(values)[0]
             values = (values != first).astype(int)
         if self.row.response_type == 'ordinal':  # 1-based, in the loaded level order
             values = self._code_factor(self.row.response) + 1
@@ -642,7 +642,7 @@ class _Builder:
         if self.row.response_type in ('binary', 'ordinal'):
             recoded.append(self.row.response)
         recoded += self.row.grouping_factors
-        return {column: _order_levels(self.table[column]) for column in recoded}
+        return {column: order_levels(self.table[column]) for column in recoded}
 
     def _deal_regimes(self, factors: dict[str, pd.Series]) -> dict[str, pd.Series]:
         """Deals the regimes into folds, seeded by the problem id."""
