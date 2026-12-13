@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
+from mixedbench.contract import order_levels
 from pipeline.schema import IDENTITY
 
 if TYPE_CHECKING:  # only a type: measure.py imports this module
@@ -49,11 +50,8 @@ def measure(measurer: Measurer) -> list[dict]:
 def measure_max_abs_rho(table: pd.DataFrame, column_types: dict[str, tuple]) -> pd.Series:
     """Each typed column's largest |Spearman| with another, pairwise complete. A categorical
     column has no order to rank, so it takes no part. Blank with no partner or when constant."""
-    ranked = {}
-    for column, (kind, _) in column_types.items():
-        if kind != 'categorical':
-            ranked[column] = code_column(table[column], kind)
-    codes = pd.DataFrame(ranked, index=table.index).to_numpy(dtype=float)  # (n, d)
+    ranked = _code_ranked(table, column_types)
+    codes = ranked.to_numpy(dtype=float)  # (n, d)
     observed = np.isfinite(codes)  # (n, d); pandas leaves an infinity out too
     largest = np.full(codes.shape[1], np.nan)  # (d,), nan only without a partner
     # a pair ranks over the rows both columns observe, so columns observing the same rows rank
@@ -66,7 +64,16 @@ def measure_max_abs_rho(table: pd.DataFrame, column_types: dict[str, tuple]) -> 
             np.fill_diagonal(rho, np.nan)  # a column is no partner of itself
         largest[a] = np.fmax(largest[a], np.fmax.reduce(rho, axis=1, initial=np.nan))
         largest[b] = np.fmax(largest[b], np.fmax.reduce(rho, axis=0, initial=np.nan))
-    return pd.Series(largest, index=list(ranked)).round(4).reindex(list(column_types))
+    return pd.Series(largest, index=ranked.columns).round(4).reindex(list(column_types))
+
+
+def _code_ranked(table: pd.DataFrame, column_types: dict[str, tuple]) -> pd.DataFrame:
+    """The typed columns that have an order to rank, each coded by its kind."""
+    ranked = {}
+    for column, (kind, _) in column_types.items():
+        if kind != 'categorical':
+            ranked[column] = code_column(table[column], kind)
+    return pd.DataFrame(ranked, index=table.index)
 
 
 def _group_by_pattern(observed: np.ndarray) -> list[list[int]]:
@@ -94,13 +101,31 @@ def _rank_correlations(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     return np.abs(rho, out=rho)
 
 
+def measure_max_abs_rho_against(
+    values: pd.Series, kind: str, table: pd.DataFrame, column_types: dict[str, tuple]
+) -> float:
+    """A column's largest |Spearman| with a typed column of the table, pairwise complete, as
+    measure_max_abs_rho ranks it, but without the pairs of the typed columns among themselves.
+    Blank for a categorical column, with no partner or when constant."""
+    if kind == 'categorical':
+        return float('nan')
+    ranked = code_column(values.reindex(table.index), kind).to_numpy(dtype=float)  # (n,)
+    codes = _code_ranked(table, column_types).to_numpy(dtype=float)  # (n, d)
+    observed = np.isfinite(codes)  # (n, d)
+    largest = np.nan
+    for group in _group_by_pattern(observed):
+        rows = np.isfinite(ranked) & observed[:, group[0]]  # (n,)
+        rho = _rank_correlations(ranked[rows, None], codes[np.ix_(rows, group)])  # (1, |group|)
+        largest = np.fmax(largest, np.fmax.reduce(rho, axis=None, initial=np.nan))
+    return float(np.round(largest, 4))  # numpy's rounding, as measure_max_abs_rho's
+
+
 def code_column(values: pd.Series, kind: str) -> pd.Series:
     """A continuous column as loaded, a binary or ordered one by the codes of its present
-    levels. A missing value stays missing."""
+    levels in the contract's order. A missing value stays missing."""
     if kind == 'continuous':
         return values.astype(float)
-    levels = pd.Categorical(values).remove_unused_categories()
-    codes = pd.Series(levels.codes, index=values.index)
+    codes = values.astype(pd.CategoricalDtype(order_levels(values))).cat.codes
     return codes.where(codes >= 0)  # -1 codes a missing value
 
 
