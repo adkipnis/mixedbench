@@ -184,25 +184,40 @@ class Handoff:
             # brms's `rename()` drops brackets and writes `*` as `MU`: `I(x1*x1)` is `Ix1MUx1`
             label = self._alias_of[column].replace('(', '').replace(')', '').replace('*', 'MU')
             names[f'b_{label}'] = column
+        # the factors' sds and correlations follow the fixed effects in `global_draws`, a block
+        # per factor in order, so brms's labels in that order pair with them
+        fixed = set(names.values())
+        grouped = [name for name in self.problem.global_draws() if name not in fixed]
+        labels = []
         for factor in self.problem.factors:
-            names.update(self._factor_names(factor))
+            labels += self._label_globals(factor)
+        names |= dict(zip(labels, grouped, strict=True))
+        local = self.problem.local_draws()
+        for factor in self.problem.factors:
+            names |= dict(zip(self._label_locals(factor), local[factor], strict=True))
         return names
 
-    def _factor_names(self, factor: str) -> dict[str, str]:
-        """Returns the contract names of `factor`'s sds, correlations and random effects."""
+    def _label_globals(self, factor: str) -> list[str]:
+        """Returns brms's labels of `factor`'s sds and correlations, in the contract's order."""
         alias = self._alias_of
         g = alias[factor]
-        slopes = self.problem.slopes(factor)
-        names = {f'sd_{g}__Intercept': f'sd[{factor}]'}
-        for column in slopes:
-            names[f'sd_{g}__{alias[column]}'] = f'sd[{column}|{factor}]'
+        labels = [f'sd_{g}__Intercept']
+        for column in self.problem.slopes(factor):
+            labels.append(f'sd_{g}__{alias[column]}')
         for a, b in combinations(self.problem.correlations.get(factor, ()), 2):
-            names[f'cor_{g}__{alias[a]}__{alias[b]}'] = f'cor[{factor}][{a},{b}]'
-        for j in range(len(self.problem.levels[factor])):
-            names[f'r_{g}[{j},Intercept]'] = f'r[{factor}][{j}]'
-            for column in slopes:
-                names[f'r_{g}[{j},{alias[column]}]'] = f'r[{column}|{factor}][{j}]'
-        return names
+            labels.append(f'cor_{g}__{alias[a]}__{alias[b]}')
+        return labels
+
+    def _label_locals(self, factor: str) -> list[str]:
+        """Returns brms's labels of `factor`'s random effects, in the contract's order: per
+        effect, the intercept first, each group by its code."""
+        alias = self._alias_of
+        g = alias[factor]
+        effects = ['Intercept'] + [alias[column] for column in self.problem.slopes(factor)]
+        labels = []
+        for effect in effects:
+            labels += [f'r_{g}[{j},{effect}]' for j in range(len(self.problem.levels[factor]))]
+        return labels
 
     def _effects_of(self, factors: list[str]) -> list[str]:
         local = self.problem.local_draws()

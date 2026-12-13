@@ -12,7 +12,7 @@ from mixedbench.datasets.deparse import Deparse
 
 def test_row_names_of_data_frame_are_no_column(tmp_path):
     """`row.names =` is an argument of data.frame(), not a column (base R's LifeCycleSavings
-    came out with six columns where R has five, found by the census re-pull of #9)."""
+    came out with six columns where R has five, found when #9 pulled the sources again)."""
     file = tmp_path / 'savings.R'
     file.write_text('savings <- data.frame(sr = c(11.43, 12.07), row.names = c("A", "B"))\n')
     savings = Deparse(file).tables()['savings']
@@ -97,6 +97,7 @@ def deparsed(columns: dict[str, list]) -> str:
     return f'drawn <- data.frame({", ".join(parts)})\n'
 
 
+@pytest.mark.slow
 @given(tables())
 @settings(max_examples=200, deadline=None)
 def test_deparsed_numeric_and_string_vectors_round_trip(tmp_path_factory, columns):

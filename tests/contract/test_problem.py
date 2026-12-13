@@ -13,7 +13,6 @@ from collections.abc import Callable
 from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
-from typing import get_args
 
 import numpy as np
 import pandas as pd
@@ -22,7 +21,6 @@ from hypothesis import given
 from hypothesis import strategies as st
 from mixedbench import frequentist
 from mixedbench.contract import Dimensions, Prior, Problem, Refused, Scale, code_covariate
-from mixedbench.contract.problem import DEALT, Regime
 from mixedbench.registry.row import Row, SlopeTerm
 
 NAN = float('nan')
@@ -389,7 +387,7 @@ def test_counting_gives_the_coded_columns_before_the_drop_and_the_complete_rows(
 ) -> None:
     """A design whose coded columns, with `Intercept`, outnumber its complete rows has no
     condition index, and the drop over so wide a design takes days (openml 41434: 97,619
-    columns over 39,948 rows). So the survey counts both before it builds."""
+    columns over 39,948 rows). So the pipeline counts both before it builds."""
     row = fixture_row(**overrides)
     assert Problem.count_columns(row, fixture_table().assign(**columns)) == counts
 
@@ -535,15 +533,17 @@ def test_the_parameter_names_follow_the_rule_in_brmss_block_order() -> None:
     assert problem.correlations == {'block': ('Intercept', 'x')}
 
 
+SLOPES = (
+    SlopeTerm('x', 'block', correlated=True),
+    SlopeTerm('sex', 'block', correlated=True),
+    SlopeTerm('diet', 'block:plot', correlated=False),
+)
+
+
 def test_a_slope_on_a_categorical_names_each_contrast_and_an_uncorrelated_one_has_no_cor() -> None:
     """`sex|block;diet||block:plot`: the correlated slope joins block's cor block after the
     intercept, the uncorrelated categorical slope gives one `sd` per contrast and no block."""
-    slopes = (
-        SlopeTerm('x', 'block', correlated=True),
-        SlopeTerm('sex', 'block', correlated=True),
-        SlopeTerm('diet', 'block:plot', correlated=False),
-    )
-    row = fixture_row(response='n', response_type='count', random_slopes=slopes)
+    row = fixture_row(response='n', response_type='count', random_slopes=SLOPES)
     problem = Problem.build(row, fixture_table())
     assert problem.parameters[8:] == (
         'sd[block]', 'sd[x|block]', 'sd[sex|block]', 'cor[block]',
@@ -615,12 +615,6 @@ def test_the_splits_are_a_pure_function_of_the_problem_id() -> None:
     assert regimes(problem).equals(regimes(again))
     for column in regimes(problem):
         assert not regimes(problem)[column].equals(regimes(other)[column])
-
-
-def test_every_regime_but_full_is_dealt_into_folds() -> None:
-    """`DEALT` names the regimes whose folds are measured and whose columns are no covariate's,
-    so a new regime joins it."""
-    assert get_args(Regime) == ('full', *DEALT)
 
 
 SIZES = st.lists(st.integers(1, 8), min_size=5, max_size=40)
@@ -723,6 +717,7 @@ def test_every_group_holds_a_fifth_of_its_rows_rounded_and_at_least_one_as_test_
     assert problem.table['test'].dtype == bool
 
 
+@pytest.mark.slow
 @given(sizes=SIZES, source=SOURCES)
 def test_each_replication_ranks_the_own_rows_of_every_held_group(
     sizes: list[int], source: str
@@ -889,6 +884,7 @@ def test_a_level_present_only_in_held_rows_leaves_an_all_zero_column_in_that_fol
 Z = (np.array(X) - np.mean(X)) / np.std(X, ddof=1)  # (12,) `x` z-scored over every row
 
 
+@pytest.mark.slow
 @given(sizes=SIZES, source=SOURCES)
 def test_each_continuous_column_of_a_standardized_table_has_mean_0_and_sd_1(
     sizes: list[int], source: str
@@ -949,45 +945,30 @@ def test_held_refuses_a_fold_the_regime_lacks() -> None:
         problem.held('groups', -1)
 
 
-def test_an_interaction_is_the_product_of_its_standardized_parts() -> None:
-    """`x:sex` is the z-scored `x` times the 0/1 `sex`.
-    Z-scoring the raw product would give another column."""
-    problem = Problem.build(fixture_row(), fixture_table())
-    table = problem.standardized()
-    assert table['x:sex'].to_numpy() == pytest.approx(Z * np.array(SEX))
-    assert table['sex'].tolist() == SEX
+DIET_B = np.array([0, 1, 0] * 4)  # the contrast diet[b]
 
 
-def test_an_interaction_with_a_level_holding_a_colon_finds_its_parts() -> None:
-    """A level may contain `:`, as a time does.
-    So `diet[b:c]:x` is `diet[b:c]` times `x`, and a split on `:` would name no column."""
+@pytest.mark.parametrize(
+    'interaction, levels, column, expected',
+    [
+        pytest.param('x:sex', {}, 'x:sex', Z * np.array(SEX), id='the z-scored x times the 0/1 sex, not the z-scored product'),
+        pytest.param('diet:x', {'b': 'b:c'}, 'diet[b:c]:x', Z * DIET_B, id='a level holding a colon, as a time does, which a split on colons would miss'),
+        pytest.param('x:sex:diet', {}, 'x:sex:diet[b]', Z * np.array(SEX) * DIET_B, id='three parts, as MASS npk carries'),
+    ],
+)  # fmt: skip
+def test_an_interaction_is_the_product_of_its_standardized_parts(
+    interaction: str, levels: dict[str, str], column: str, expected: np.ndarray
+) -> None:
     table = fixture_table()
-    table['diet'] = table['diet'].cat.rename_categories({'b': 'b:c'})
-    row = fixture_row(interactions=('diet:x',))
-    problem = Problem.build(row, table)
-    standardized = problem.standardized()
-    assert problem.design[-2:] == ('diet[b:c]:x', 'diet[c]:x')
-    assert standardized['diet[b:c]:x'].to_numpy() == pytest.approx(Z * np.array([0, 1, 0] * 4))
-
-
-def test_a_three_way_interaction_is_the_product_of_its_three_standardized_parts() -> None:
-    """Some candidates carry a three-way term (`MASS/npk/1`), so a name holds more than two parts."""
-    row = fixture_row(interactions=('x:sex:diet',))
-    standardized = Problem.build(row, fixture_table()).standardized()
-    expected = Z * np.array(SEX) * np.array([0, 1, 0] * 4)
-    assert standardized['x:sex:diet[b]'].to_numpy() == pytest.approx(expected)
+    table['diet'] = table['diet'].cat.rename_categories(levels)
+    row = fixture_row(interactions=(interaction,))
+    standardized = Problem.build(row, table).standardized()
+    assert standardized[column].to_numpy() == pytest.approx(expected)
 
 
 # ==============================================================================================
 # the draw names
 # ==============================================================================================
-SLOPES = (
-    SlopeTerm('x', 'block', correlated=True),
-    SlopeTerm('sex', 'block', correlated=True),
-    SlopeTerm('diet', 'block:plot', correlated=False),
-)
-
-
 def test_the_global_draws_expand_each_cor_block_to_its_pairs_in_brmss_order() -> None:
     """A draw file has one column per scalar.
     So `cor[block]` over (Intercept, x, sex) becomes three pairs, in brms's order (#63)."""

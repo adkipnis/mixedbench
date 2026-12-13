@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from mixedbench import registry
 
+pytestmark = pytest.mark.slow  # the tests share a wheel built and installed in seconds
 ROOT = Path(__file__).parents[2]
 # imports the package from the target, reports where it, the registry files and the suite's list
 # resolve

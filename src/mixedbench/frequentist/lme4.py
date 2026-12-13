@@ -1,4 +1,5 @@
-"""lme4.py defines a mixed model's frequentist fit: a table, a formula and a family in, lme4's fit out.
+"""lme4.py defines a mixed model's frequentist fit: a table, a formula and a family in,
+lme4's fit out.
 
 Python writes the table and the model for R, and `lme4.R` fits the formula as written.
 R writes back one fixed set: how the fit ended, the fixed effects with their Wald standard errors,
@@ -48,8 +49,7 @@ class Term:
 @dataclass(frozen=True)
 class Fit:
     """How a fit ended and what it estimated.
-    The estimates and components are empty or `None` where it ended as `timeout`, `error` or
-    `no_formula`.
+    The estimates and components are empty or `None` where it ended without them (`estimated`).
 
     - `variances`: per factor the mean over rows of z'Σz over its terms (Johnson 2014).
     - `sigma2_fixed`: the variance over rows of the fixed predictor Xβ̂.
@@ -72,13 +72,26 @@ class Fit:
     max_abs_eta: float | None = None  # over rows, of the same linear predictor
     sigma2_distribution: float | None = None
 
+    @property
+    def estimated(self) -> bool:
+        """Whether the fit wrote estimates: it ended `ok`, `singular` or with a `warning`."""
+        return self.status in ('ok', 'singular', 'warning')
+
+    @property
+    def q(self) -> dict[str, int]:
+        """Per factor, the random effects per group: the columns of its terms."""
+        columns = {}
+        for term in self.terms:
+            columns[term.factor] = columns.get(term.factor, 0) + len(term.columns)
+        return columns
+
     # ---------------------------------------------------------------------------------
     # the variance partition, None or empty where the fit has no estimates
     # ---------------------------------------------------------------------------------
 
     @property
     def sigma2_random(self) -> float | None:
-        if self.sigma2_fixed is None:
+        if not self.estimated:
             return None
         return sum(self.variances.values())
 
@@ -90,13 +103,13 @@ class Fit:
 
     @property
     def r2_marginal(self) -> float | None:
-        if self.sigma2_fixed is None:
+        if not self.estimated:
             return None
         return self.sigma2_fixed / self._sum_variances()
 
     @property
     def r2_conditional(self) -> float | None:
-        if self.sigma2_fixed is None:
+        if not self.estimated:
             return None
         return (self.sigma2_fixed + self.sigma2_random) / self._sum_variances()
 
@@ -109,7 +122,7 @@ class Fit:
         return self._compute_icc(adjusted=True)
 
     def _compute_icc(self, adjusted: bool) -> dict[str, float]:
-        if self.sigma2_fixed is None:
+        if not self.estimated:
             return {}
         total = self._sum_variances()
         if adjusted:

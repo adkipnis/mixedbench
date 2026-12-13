@@ -9,6 +9,8 @@ import pandas as pd
 import pytest
 from mixedbench.frequentist import Fit, build_design, fit, lme4
 
+from ..conftest import nested
+
 TIMEOUT = 60  # seconds, far above what these fits take
 
 
@@ -54,18 +56,64 @@ def generalized(family: str) -> pd.DataFrame:
     return pd.DataFrame({'g': [f'g{j}' for j in g], 'x': x, 'y': y})
 
 
-def insight_distribution_variance(dir, formula: str, family: str) -> float:
-    """insight's distribution variance of the same model, fitted to the table `fit` wrote."""
-    script = (
-        'args <- commandArgs(trailingOnly = TRUE); '
-        'table <- read.csv(file.path(args[[1]], "table.csv")); '
-        f'model <- lme4::glmer({formula}, data = table, family = {family}); '
-        'cat(insight::get_variance_distribution(model))'
-    )
+def simulated(family: str) -> pd.DataFrame:
+    """600 rows over two crossed factors of 20 and 10 groups, an intercept and a slope of `x` per
+    `g` drawn apart, so that no variance or correlation lies at its bound."""
+    rng = np.random.default_rng(5)
+    n = 600
+    g = rng.integers(0, 20, n)
+    h = rng.integers(0, 10, n)
+    x = rng.normal(0, 1, n)
+    u = rng.normal(0, 0.7, (20, 2))[g]  # (n, 2)
+    eta = 0.2 + 0.6 * x + u[:, 0] + u[:, 1] * x + rng.normal(0, 0.6, 10)[h]
+    if family == 'gaussian':
+        y = eta + rng.normal(0, 1, n)
+    elif family == 'bernoulli':
+        y = rng.binomial(1, 1 / (1 + np.exp(-eta)))
+    else:
+        y = rng.poisson(np.exp(eta))
+    return pd.DataFrame({'g': [f'g{j}' for j in g], 'h': [f'h{j}' for j in h], 'x': x, 'y': y})
+
+
+def run_r(dir, *statements: str) -> str:
+    """What R statements print, run on the table `fit` wrote to `dir`, read as `table`."""
+    script = '\n'.join([
+        'args <- commandArgs(trailingOnly = TRUE)',
+        'table <- read.csv(file.path(args[[1]], "table.csv"))',
+        *statements,
+    ])  # fmt: skip
     process = subprocess.run(
         ['Rscript', '-e', script, dir], capture_output=True, text=True, check=True
     )
-    return float(process.stdout)
+    return process.stdout
+
+
+def insight_distribution_variance(dir, formula: str, r_family: str) -> float:
+    """insight's distribution variance of the same model, fitted to the table `fit` wrote."""
+    printed = run_r(
+        dir,
+        f'model <- lme4::glmer({formula}, data = table, family = {r_family})',
+        'cat(insight::get_variance_distribution(model))',
+    )
+    return float(printed)
+
+
+def nakagawa(dir, formula: str, family: str) -> tuple[float, float]:
+    """performance's marginal and conditional R² of the same model, fitted to the table `fit`
+    wrote."""
+    fitter = {
+        'gaussian': 'lme4::lmer({})',
+        'bernoulli': 'lme4::glmer({}, family = binomial)',
+        'poisson': 'lme4::glmer({}, family = poisson)',
+    }[family].format(f'{formula}, data = table')
+    printed = run_r(
+        dir,
+        f'model <- {fitter}',
+        'r2 <- performance::r2_nakagawa(model)',
+        'cat(r2$R2_marginal, r2$R2_conditional)',
+    )
+    marginal, conditional = printed.split()
+    return float(marginal), float(conditional)
 
 
 @pytest.mark.lme4
@@ -187,6 +235,26 @@ def test_a_generalized_fit_has_no_residual_sd_and_adds_the_family_variance(
 
 
 @pytest.mark.lme4
+@pytest.mark.parametrize(
+    ('family', 'formula'),
+    [
+        pytest.param('gaussian', 'y ~ x + (1 + x | g) + (1 | h)', id='gaussian with a correlated slope'),
+        pytest.param('bernoulli', 'y ~ x + (1 | g) + (1 | h)', id='bernoulli over two crossed factors'),
+        pytest.param('poisson', 'y ~ x + (1 + x | g) + (1 | h)', id='poisson with a correlated slope'),
+    ],
+)  # fmt: skip
+def test_r2_matches_performance_on_the_same_fit(tmp_path, family, formula):
+    """performance (Lüdecke et al. 2021) computes Nakagawa's R² apart from this package.
+    An uncorrelated slope `(1 + x || g)` is no case: insight 1.5.2 keeps only the first of a
+    factor's terms, here the intercept, in the fit's and the null model's random variance."""
+    fitted = fit(simulated(family), formula, family, tmp_path, TIMEOUT)
+
+    assert fitted.status == 'ok'
+    expected = nakagawa(tmp_path, formula, family)
+    assert (fitted.r2_marginal, fitted.r2_conditional) == pytest.approx(expected, abs=1e-4)
+
+
+@pytest.mark.lme4
 def test_a_model_without_fixed_effects_has_none_and_no_fixed_variance(tmp_path):
     """`y ~ 0 + (1 | g)` leaves the mean to the groups, as rethinking's Prussian horse kicks do."""
     fitted = fit(balanced_one_way(), 'y ~ 0 + (1 | g)', 'gaussian', tmp_path, TIMEOUT)
@@ -290,17 +358,6 @@ def test_a_message_is_one_line(tmp_path):
 # ==============================================================================================
 # the variance partition
 # ==============================================================================================
-
-
-def nested(**fields) -> Fit:
-    """A fit of `(1 | region/herd)` by hand: the fixed part carries a variance of 1, region 1
-    and herd 0.5, the residual 1."""
-    variances = {'herd:region': 0.5, 'region': 1.0}
-    fitted = {
-        'status': 'ok', 'n_obs': 14, 'variances': variances, 'sigma2_fixed': 1.0, 'sigma': 1.0,
-        'sigma2_distribution': 0.0,
-    }  # fmt: skip
-    return Fit(**(fitted | fields))
 
 
 @pytest.mark.parametrize(

@@ -1,17 +1,18 @@
 """installed.py reads the registry files that the wheel installs.
 
-The suite, the survey and metabeta read them only through it.
+The suite, the pipeline and MetaBeta read them only through it.
 
-pipeline:
+contents:
 ---------
-the installed files                                   path
--> sources.yaml as a pinned Source per label          sources
--> manifest.csv as the file each object loads from    manifest
--> registry.csv as typed Rows                         rows
--> fits.csv as lme4's status per fitted row           fits
--> fits_preparation.csv as the rows each fit read     Preparations
--> a row's typed table                                Tables.load
--> the rows its fit read                              Tables.load_fitted
+RegistryFile    the names of the installed files
+path            an installed file's path
+sources         sources.yaml as a pinned Source per label
+source          one entry of sources.yaml as a Source
+manifest        manifest.csv as the file each object loads from
+rows            registry.csv as typed Rows
+fits            fits.csv as lme4's status per fitted row
+Preparations    fits_preparation.csv as the rows each fit read
+Tables          a row's typed table, and the rows its fit read
 """
 
 from __future__ import annotations
@@ -23,8 +24,11 @@ from typing import Literal
 import pandas as pd
 import yaml
 from mixedbench.datasets import Loader, Manifest, ManifestRow, Source
-from mixedbench.registry.row import Row, read_csv
+from mixedbench.registry.row import Row, join_id, read_csv
 
+# =====================================================================================
+# the installed files
+# =====================================================================================
 RegistryFile = Literal[
     'sources.yaml',
     'registry.csv',
@@ -52,6 +56,9 @@ def path(name: RegistryFile | None = None) -> Path:
     return dir if name is None else dir / name
 
 
+# =====================================================================================
+# the files as objects
+# =====================================================================================
 def sources() -> dict[str, Source]:
     tiers = yaml.safe_load(path('sources.yaml').read_text())['tiers']
     pinned = {}
@@ -98,15 +105,14 @@ def fits() -> dict[str, str]:
     """lme4's status per fitted row id. fits.csv repeats a row's status on each of its factors."""
     statuses = {}
     for fit in read_csv(path('fits.csv')).to_dict('records'):
-        statuses[_join_id(fit)] = fit['status']
+        id = join_id(fit['source'], fit['object'], fit['model_index'])
+        statuses[id] = fit['status']
     return statuses
 
 
-def _join_id(cells: dict[str, str]) -> str:
-    """A row's id from its key cells, as `Row.id` writes it."""
-    return f'{cells["source"]}/{cells["object"]}/{cells["model_index"]}'
-
-
+# =====================================================================================
+# a row's table
+# =====================================================================================
 class Preparations:
     """fits_preparation.csv: the registry fits that read other rows than the whole table."""
 
@@ -119,7 +125,8 @@ class Preparations:
     def __init__(self, file: Path | None = None) -> None:
         self.listed = {}
         for preparation in read_csv(file or path('fits_preparation.csv')).to_dict('records'):
-            self.listed[_join_id(preparation)] = preparation
+            id = join_id(preparation['source'], preparation['object'], preparation['model_index'])
+            self.listed[id] = preparation
 
     def prepare(self, row: Row, table: pd.DataFrame) -> pd.DataFrame:
         """The rows the source fitted: its subset, each row repeated by its frequency weight.
@@ -141,6 +148,9 @@ class Preparations:
 
 
 class Tables:
+    """The typed tables of registry rows, loaded from the installed sources and manifest into
+    one cache."""
+
     def __init__(self, cache: Path) -> None:
         self.sources = sources()
         self.loader = Loader(cache, manifest=manifest())

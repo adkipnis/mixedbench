@@ -111,12 +111,13 @@ line-length = 100
 quote-style = "single"
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "suite/tests"]
-# pytest's defaults kept; survey tests run by hand (`uv run pytest survey/tests`);
-# registry/cache holds fetched repositories with tests of their own
-norecursedirs = [".*", "build", "dist", "venv", "*.egg", "survey", "cache"]
-addopts = "-m 'not network and not brms and not lme4' --import-mode=importlib"
+testpaths = ["tests"]
+pythonpath = ["."]  # the tests import the pipeline's steps as `pipeline.<module>`
+# pytest's defaults kept; registry/cache holds fetched repositories with tests of their own
+norecursedirs = [".*", "build", "dist", "venv", "*.egg", "cache"]
+addopts = "-m 'not network and not brms and not lme4 and not slow' --import-mode=importlib"
 markers = [
+    "slow: takes a second or more; runs by `-m slow`, as CI runs it",
     "network: fetches a source over the network; runs only in the CI fetch matrix",
     "brms: fits a reference with R, brms and CmdStan; runs by `-m brms`, skipped where R or CmdStan is absent",
     "lme4: fits a model with R and lme4; runs by `-m lme4`, skipped where R, lme4, jsonlite or performance is absent",
