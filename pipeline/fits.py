@@ -12,7 +12,7 @@ a registry row and its loaded table                    Fitter.run
 -> its formula fitted as written                       frequentist.fit
 -> the variance components, R² and ICC per factor      measure_fit
 -> each factor named as the registry names it          _name_factor
--> the row's records in its run directory              Fitter.run
+-> the row's records beside its cells                  Fitter.run
 -> fits.csv, in registry order                         Fitter.collect
 
 Run from the repo root:
@@ -24,19 +24,18 @@ Run from the repo root:
 from __future__ import annotations
 
 import argparse
-import json
 import shutil
 from pathlib import Path
 
 import pandas as pd
-from mixedbench import registry
 from mixedbench.contract import FAMILY, digest_id, find_holders, with_composites
 from mixedbench.datasets import Loader
 from mixedbench.frequentist import Fit, fit
 from mixedbench.registry.installed import Preparations
-from mixedbench.registry.row import Row, parts, write_csv
+from mixedbench.registry.row import Row, parts, read_csv, write_csv
 from pipeline.frame import read_frame
 from pipeline.schema import IDENTITY
+from pipeline.utils import read_records, write_records
 
 HERE = Path(__file__).parent
 
@@ -70,8 +69,14 @@ class Fitter:
         self.loader = loader
         self.dir = dir
         self.sources = read_frame(root).sources
-        rows = registry.rows(root / 'registry.csv')
-        self.rows = [row for row in rows if row.response_type in RESPONSE_TYPES]
+        # a record keeps its row's cells, so the collect sees a row that changed since its run
+        self.rows = []
+        self.cells = []
+        for cells in read_csv(root / 'registry.csv').to_dict('records'):
+            row = Row.parse(cells)
+            if row.response_type in RESPONSE_TYPES:
+                self.rows.append(row)
+                self.cells.append(cells)
         fitted = {row.id for row in self.rows}
         self.preparations = Preparations(root / 'fits_preparation.csv')
         for id in self.preparations.listed:
@@ -91,13 +96,14 @@ class Fitter:
         table = self.preparations.prepare(row, loaded)
         fitted = fit(table, row.formula, FAMILY[row.response_type][0], dir, TIMEOUT)
         records = measure_fit(row, fitted, table)
-        (dir / 'records.json').write_text(json.dumps(records, indent=2))
+        write_records(dir / 'records.json', self.cells[index], {'fits': records})
 
     def collect(self) -> None:
-        """Writes every row's records into fits.csv; raises where a row was never run."""
+        """Writes every row's records into fits.csv. Raises where a row was never run or changed
+        since its run."""
         fits = []
-        for row in self.rows:
-            fits += json.loads((self.find_dir(row) / 'records.json').read_text())
+        for row, cells in zip(self.rows, self.cells):
+            fits += read_records(self.find_dir(row) / 'records.json', cells)['fits']
         # Int64: a blank would make the counts floats
         table = pd.DataFrame(fits, columns=FIT_COLUMNS).astype({'n_obs': 'Int64', 'q': 'Int64'})
         write_csv(table, self.root / 'fits.csv')
@@ -116,7 +122,7 @@ def measure_fit(row: Row, fitted: Fit, table: pd.DataFrame) -> list[dict]:
     shared = {
         'status': fitted.status,
         'message': fitted.message,
-        'seconds': None if fitted.seconds is None else round(fitted.seconds, 4),
+        'seconds': _round_statistic(fitted.seconds),
         'n_obs': fitted.n_obs,
         'family': FAMILY[row.response_type][0],
         'family_doc': row.family,
@@ -124,19 +130,24 @@ def measure_fit(row: Row, fitted: Fit, table: pd.DataFrame) -> list[dict]:
     if not fitted.estimated:
         return [identity | {'factor': factor} | shared for factor in row.grouping_factors]
     for statistic in (*ROW_STATISTICS, 'max_abs_eta'):
-        value = getattr(fitted, statistic)
-        shared[statistic] = None if value is None else round(value, 4)  # no residual but gaussian
+        shared[statistic] = _round_statistic(getattr(fitted, statistic))
     fits = []
     for factor, sigma2 in fitted.variances.items():
         per_factor = {
             'factor': _name_factor(factor, row, table),
             'q': fitted.q[factor],
             'sigma2': round(sigma2, 4),
-            'icc': round(fitted.icc[factor], 4),
-            'icc_adjusted': round(fitted.icc_adjusted[factor], 4),
+            'icc': _round_statistic(fitted.icc.get(factor)),
+            'icc_adjusted': _round_statistic(fitted.icc_adjusted.get(factor)),
         }
         fits.append(identity | shared | per_factor)
     return fits
+
+
+def _round_statistic(value: float | None) -> float | None:
+    """Rounds to four digits. A statistic the fit lacks stays blank: the residual of a generalized
+    fit, or σ²_d and its shares where a Poisson fit's null model failed."""
+    return None if value is None else round(value, 4)
 
 
 def _name_factor(fitted: str, row: Row, table: pd.DataFrame) -> str:
