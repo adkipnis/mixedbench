@@ -325,8 +325,8 @@ fit, over the fits that ended with estimates; the status of every row.
 
 | status | n | share |
 |---|---|---|
-| ok | 638 | 61% |
-| warning | 140 | 13% |
+| ok | 639 | 61% |
+| warning | 139 | 13% |
 | error | 118 | 11% |
 | singular | 101 | 10% |
 | no_formula | 40 | 4% |
