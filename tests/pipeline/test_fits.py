@@ -75,6 +75,22 @@ def test_a_fit_without_estimates_keeps_a_blank_row_per_registry_factor(herds, ro
     assert [herd.get(c) for c in blanks] == [None] * len(blanks)
 
 
+def test_a_fit_without_a_distribution_variance_keeps_its_components_beside_blank_shares(
+    herds, rows
+):
+    """A Poisson fit whose null model failed keeps its status and components, but R² and ICC,
+    shares of a total without σ²_d, stay blank."""
+    row = parsed(rows[0] | {'response': 'cases', 'response_type': 'count', 'trials': ''})
+    fitted = nested(sigma=None, sigma2_distribution=None)
+
+    records = measure_fit(row, fitted, herds)
+
+    shares = ('sigma2_distribution', 'r2_marginal', 'r2_conditional', 'icc', 'icc_adjusted')
+    assert [record['sigma2'] for record in records] == [0.5, 1.0]
+    assert {record['status'] for record in records} == {'ok'}
+    assert [record[share] for record in records for share in shares] == [None] * 10
+
+
 def test_the_fitted_response_types_take_the_families_lme4_fits():
     """fits.py picks the rows it fits by response type, the contract's family rule names their
     families, and lme4.py lists the families it fits: the two lists agree."""
@@ -165,6 +181,21 @@ def test_the_collect_refuses_a_row_never_run(merger):
 
     with pytest.raises(FileNotFoundError):
         fitter.collect()
+
+
+def test_the_collect_refuses_a_record_of_other_registry_cells(merger):
+    """A shard merged after a row's fit changes what the row fits, here its formula, so its
+    record no longer fits the registry's row."""
+    fitter = merged_herds(merger, 'weight by breed, a herd nested in its region')
+    fitter.run(0)
+    cells = read_csv(merger.registry / 'registry.csv')
+    cells.loc[0, 'formula'] = 'weight by feed, a herd nested in its region'
+    write_csv(cells, merger.registry / 'registry.csv')
+
+    edited = Fitter(merger.registry, merger.loader, merger.registry / 'fits')
+
+    with pytest.raises(ValueError, match='herds/herds.csv/1.*formula'):
+        edited.collect()
 
 
 @pytest.mark.lme4
