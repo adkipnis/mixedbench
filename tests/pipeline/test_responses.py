@@ -56,6 +56,16 @@ def test_an_ordinal_response_is_measured_by_its_levels_however_it_loads(herds, r
     assert pd.isna(parity['zero_share'])
 
 
+def test_an_ordinal_response_keeps_its_present_levels_in_their_loaded_order(herds):
+    """Parity declared with a level no row holds, `none`, ahead of the four present ones: the
+    contract drops it and keeps the loaded order, not the alphabet's, and so does the measured
+    response."""
+    names = ['none', 'first', 'second', 'third', 'fourth']
+    declared = pd.Categorical(herds['parity'].map(dict(zip([1, 2, 3, 4], names[1:]))), names)
+    values = responses.code_response(herds.assign(parity=declared), 'parity', 'ordinal', '')
+    assert tuple(values.cat.categories) == ('first', 'second', 'third', 'fourth')
+
+
 def test_binary_and_categorical_responses_count_their_levels(herds, rows):
     """Sick as a binary response: two levels, five rows ill, and it ranks 0.6841 with weight.
     Breed as a categorical one: four levels, the smallest held by three rows; a categorical of
