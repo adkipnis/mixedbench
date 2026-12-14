@@ -1061,3 +1061,32 @@ def test_a_problem_measures_its_dimensions_after_the_drop_and_the_five_level_rul
     row = fixture_row(**overrides)
     problem = Problem.build(row, fixture_table().assign(**columns))
     assert problem.measure_dimensions() == dimensions
+
+
+def test_revealed_selects_each_fits_rows_with_the_values_standardized_gives() -> None:
+    """A fitter reads a batch's table once and selects each fit's rows by `held` and the ranks,
+    so those rows and their values must be the ones `standardized` gives that fit."""
+    problem = Problem.build(grouped_row(), REVEALED)
+    for batch in range(problem.reveal_batches):
+        revealed = problem.revealed(batch)
+        assert not (revealed['test'] & ~revealed['held']).any()
+        for replication in REPLICATIONS:
+            rank = revealed[f'rank_{replication}']
+            for level in (0, *REVEAL_LEVELS):
+                expected = problem.standardized('reveal', batch, level, replication)
+                seen = ~revealed['held'] | ((rank >= 0) & (rank < level))
+                selected = revealed.loc[seen, list(expected.columns)]
+                pd.testing.assert_frame_equal(selected, expected)
+
+
+def test_reveal_levels_end_at_the_first_level_that_shows_every_own_row() -> None:
+    """A level above the largest held group's own rows shows no new row, so it is not fitted."""
+    problem = Problem.build(grouped_row(), REVEALED)
+    table = problem.table
+    for batch in range(problem.reveal_batches):
+        own = table[(table['reveal'] == batch) & ~table['test']].groupby('g').size()
+        levels = problem.reveal_levels(batch)
+        assert levels[0] == 0
+        assert levels[-1] >= min(own.max(), REVEAL_LEVELS[-1])  # 512 at most
+        assert len(levels) == 2 or levels[-2] < own.max()
+        assert problem.reveal_levels(batch, top=1) == (0, 1)
