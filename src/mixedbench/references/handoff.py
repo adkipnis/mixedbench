@@ -1,16 +1,24 @@
-"""handoff.py defines what passes between a problem and the R script that fits its reference.
+"""handoff.py defines what passes between a problem and the R script that fits it.
 
+A reference fits the full table.
+A fit to one fold of a regime fits the rows the fold shows and predicts the rows it holds out.
 Python writes the standardized table and the model for R.
 The table's columns take aliases brms never rewrites (`y`, `x1`, `g1`, ...).
 The model is written in JSON format: the formula, family and link, the prior per class,
 a level's settings, the seed and the factors R summarizes.
 Python reads back the draws by the aliases in brms's labels and the diagnostics of the fit.
 
+contents:
+---------
+Fit       a fit to one fold of a regime, named as `Problem.standardized` takes it
+Handoff   a problem's handoff to the R script and back
+
 pipeline:
 ---------
-a Problem
+a Problem, and a Fit or none for the reference
 -> the aliases of its response, coded columns and factors      aliases
--> the aliased table as CSV, the model as JSON                 write
+-> the aliased table, a fit's seen rows then its predicted     table, _select_predicted
+-> the aliased table as CSV, the model as JSON                 write, formula
 -> brms's draws and summaries under the contract's names       read, _contract_names
 -> the diagnostics R reported                                  diagnostics
 """
@@ -19,6 +27,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+from dataclasses import dataclass
 from functools import cached_property
 from itertools import combinations
 from pathlib import Path
@@ -26,6 +36,23 @@ from pathlib import Path
 import pandas as pd
 import pyreadr
 from mixedbench.contract import Prior, Problem
+from mixedbench.contract.problem import Regime
+
+# =====================================================================================
+# a fit
+# =====================================================================================
+
+
+@dataclass(frozen=True)
+class Fit:
+    """A fit to the rows one fold of a regime shows, named as `Problem.standardized` takes them.
+    It predicts the rows the fold holds out: every one at level 0, and the test rows above it."""
+
+    regime: Regime
+    fold: int
+    level: int = 0  # under `reveal`, the own rows of each held group the fit sees
+    replication: int = 0  # under `reveal`, the order in which they are shown
+
 
 # =====================================================================================
 # the handoff
@@ -50,8 +77,9 @@ class Handoff:
 
     FULL_GROUPS = 1000
 
-    def __init__(self, problem: Problem) -> None:
+    def __init__(self, problem: Problem, fit: Fit | None = None) -> None:
         self.problem = problem
+        self.fit = fit  # none for the reference
 
     # ---------------------------------------------------------------------------------
     # problem -> aliases
@@ -91,20 +119,44 @@ class Handoff:
         return alias_of
 
     # ---------------------------------------------------------------------------------
-    # aliases -> table.csv, input.json
+    # aliases -> the aliased table
+    # ---------------------------------------------------------------------------------
+
+    @cached_property
+    def table(self) -> pd.DataFrame:
+        """Returns the standardized table R fits under the aliases, with the table's index.
+        A fit's table holds the rows it sees, then the rows it predicts with a blank response,
+        and its column `seen` tells them apart."""
+        if self.fit is None:
+            return self._alias(self.problem.standardized('full'))
+        fit = self.fit
+        seen = self.problem.standardized(fit.regime, fit.fold, fit.level, fit.replication)
+        predicted = self._alias(self._select_predicted()).assign(y=math.nan, seen=False)
+        return pd.concat([self._alias(seen).assign(seen=True), predicted])
+
+    def _alias(self, standardized: pd.DataFrame) -> pd.DataFrame:
+        return standardized[list(self.aliases.values())].set_axis(list(self.aliases), axis=1)
+
+    def _select_predicted(self) -> pd.DataFrame:
+        """Returns the held rows the fit predicts: every one at level 0, the test rows above it."""
+        held = self.problem.held(self.fit.regime, self.fit.fold)
+        if self.fit.level == 0:
+            return held
+        test = self.problem.table.loc[held.index, 'test']
+        return held[test]
+
+    # ---------------------------------------------------------------------------------
+    # the aliased table -> table.csv, input.json
     # ---------------------------------------------------------------------------------
 
     def write(self, dir: Path, settings: dict) -> None:
         """Writes `table.csv` and `input.json` for the R script into `dir`.
         `settings` are a level's arguments to `brm()`."""
-        standardized = self.problem.standardized('full')
-        table = standardized[list(self.aliases.values())]
-        table.columns = list(self.aliases)
-        table.to_csv(dir / 'table.csv', index=False)
+        self.table.to_csv(dir / 'table.csv', index=False)
         priors = {name: self._brms_prior(prior) for name, prior in self.problem.prior.items()}
         summarized = [self._alias_of[factor] for factor in self._summarized()]
         model = {
-            'formula': self._formula(),
+            'formula': self.formula,
             'family': self.problem.family,
             'link': self.problem.link,
             'prior': priors,
@@ -114,8 +166,9 @@ class Handoff:
         }
         (dir / 'input.json').write_text(json.dumps(model, indent=2))
 
-    def _formula(self) -> str:
-        """Writes the model in brms syntax."""
+    @property
+    def formula(self) -> str:
+        """Returns the model in brms syntax."""
         response = 'y | trials(n)' if self.problem.trials else 'y'
         covariates = [self._alias_of[column] for column in self.problem.design[1:]]
         fixed = covariates if covariates else ['1']
