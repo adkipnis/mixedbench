@@ -2,19 +2,20 @@
 lme4's fit out.
 
 Python writes the table and the model for R, and `lme4.R` fits the formula as written.
-R writes back one fixed set: how the fit ended, the fixed effects with their Wald standard errors,
+R writes back how the fit ended, the fixed effects with their Wald standard errors,
 the random terms, and the variance components of Nakagawa, Johnson and Schielzeth (2017).
+Given rows to predict, it also writes back their predictions and their groups' conditional modes.
 `build_design` reads the same table and formula into the design lme4 fits, without fitting.
 
 pipeline:
 ---------
-a table, a formula and a family
--> table.csv, input.json with the levels for R     _write
--> lme4's fit and its components, output.json      lme4.R fit
--> the fit, lme4 checked against its pin           _read
+a table, a formula and a family, and rows to predict or none
+-> table.csv, predicted.csv, input.json with the levels for R   fit, _write
+-> lme4's fit, its components and predictions, output.json      lme4.R fit
+-> the fit, lme4 checked against its pin                         _read
 or
--> lme4's design, output.json                      lme4.R design
--> the design, lme4 checked against its pin        _read_design
+-> lme4's design, output.json                                    lme4.R design
+-> the design, lme4 checked against its pin                      _read_design
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ import numpy as np
 import pandas as pd
 
 LME4 = '2.0.6'
+TIMEOUT = 60 * 60  # seconds an lme4 fit may take
 _HERE = Path(__file__).parent
 
 Family = Literal['gaussian', 'bernoulli', 'poisson']  # the contract's names
