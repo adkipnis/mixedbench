@@ -47,6 +47,10 @@ from mixedbench.references.handoff import Handoff
 CACHE = Path('registry/cache')
 REFERENCES = Path('references/1.1')  # the reference runs, whose seconds set a brms fit's cap
 LME4_TIMEOUT = 60 * 60  # seconds per fit, as pipeline/fits.py's
+# a brms fit's cap: a multiple of its task's reference seconds, and a floor, since a fit's start and
+# compile outweigh a reference run of a minute. The timing run stopped none of its fits at these
+MULTIPLE = 3
+FLOOR = 10 * 60  # seconds
 REGIMES: tuple[Regime, ...] = ('groups', 'reveal')
 Fitter = Literal['brms', 'lme4']
 
@@ -97,15 +101,13 @@ class Study:
     # tasks -> elements -> setup.json
     # ---------------------------------------------------------------------------------
 
-    def plan(
-        self, fitter: Fitter, ids: list[str], select: dict | None, multiple: float | None
-    ) -> None:
+    def plan(self, fitter: Fitter, ids: list[str], select: dict | None) -> None:
         """Writes setup.json, refusing to replace one that differs: a changed setup starts a new
         study in a directory of its own."""
         elements = []
         for id in ids:
             problem = suite.load(id, CACHE)
-            cap = self._set_cap(fitter, id, multiple)
+            cap = self._set_cap(fitter, id)
             for regime in REGIMES:
                 for fold in range(len(problem.scales[regime])):
                     fits = list_fits(problem.table, regime, fold)
@@ -120,7 +122,6 @@ class Study:
             'pins': pins,
             'select': select,
             'ids': ids,
-            'multiple': multiple,
             'elements': elements,
         }
         if self.setup.exists() and json.loads(self.setup.read_text()) != setup:
@@ -133,16 +134,14 @@ class Study:
         print(f'{len(ids)} tasks, {len(elements)} elements, {fits} fits')
 
     @staticmethod
-    def _set_cap(fitter: Fitter, id: str, multiple: float | None) -> float:
+    def _set_cap(fitter: Fitter, id: str) -> float:
         """Returns a fit's seconds: lme4's limit, or for brms a multiple of the seconds its task's
-        reference run took over the ladder, the runner's cap without a multiple."""
+        reference run took over the ladder, and at least the floor."""
         if fitter == 'lme4':
             return LME4_TIMEOUT
-        if multiple is None:
-            return references.CAP
         record = json.loads((REFERENCES / digest_id(id) / 'run.json').read_text())
         seconds = sum(level['seconds'] for level in record['levels'])
-        return multiple * seconds
+        return max(MULTIPLE * seconds, FLOOR)
 
     # ---------------------------------------------------------------------------------
     # setup.json -> an element's fits without a record -> run.json
@@ -260,7 +259,6 @@ if __name__ == '__main__':
     tasks = plan.add_mutually_exclusive_group(required=True)
     tasks.add_argument('--select', type=json.loads, help="suite.select's arguments as JSON")
     tasks.add_argument('--ids', nargs='+', help='the tasks by id, as for the timing run')
-    plan.add_argument('--multiple', type=float, help="a brms fit's cap over its task's reference seconds; the runner's CAP without")
     run = commands.add_parser('run', help='the fits of one element, or of every stride-th from it')
     run.add_argument('dir', type=Path, help="the study's directory")
     run.add_argument('index', type=int, help="the element's 0-based index in setup.json")
@@ -274,7 +272,7 @@ if __name__ == '__main__':
     match args.command:
         case 'plan':
             ids = args.ids or list(suite.select(**args.select)['id'])
-            study.plan(args.fitter, ids, args.select, args.multiple)
+            study.plan(args.fitter, ids, args.select)
         case 'run':
             study.run(args.index, args.stride)
         case 'collect':
