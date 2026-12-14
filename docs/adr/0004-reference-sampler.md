@@ -164,12 +164,14 @@ date: 2026-10-08
 
 **Cap.**
 
-- Decision: a fit stops at a multiple of the seconds its task's reference run took over the
-  ladder, and the experiment's timing run on about ten light problems sets the multiple.
-  ADR 0002's compute cap still bounds the reference runs.
+- Decision: a fit stops at three times the seconds its task's reference run took over the
+  ladder, and at no less than 10 minutes, as the experiment's timing run on eleven light problems
+  set them. ADR 0002's compute cap still bounds the reference runs.
 - Why: a fit sees fewer rows than the full table, so the reference run of its task shows how
   long it should take. A cap of one day per fit would let one stuck fit hold a cluster job for
   a day.
+- Why the floor: a fit's start and compile outweigh a reference run of a minute, so three times
+  alone would have stopped 79 of the timing run's 1,894 fits, and with the floor none.
 
 **What a fit keeps.**
 
