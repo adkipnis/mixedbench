@@ -2,11 +2,13 @@
 # the fits of a reveal study: one element per array task, or with `--stride <array size>` every
 # stride-th element from the task's index. Arguments after the study's directory go to `run.py run`.
 # submit from the repository root, the cache warm and `uv sync` run once, with the partition, the
-# QOS and the log directory on the command line:
+# QOS and the log directory on the command line. brms runs its four chains on four CPUs:
 #   mkdir -p <dir>/logs
 #   sbatch --array=0-99 --cpus-per-task=4 --mem=8G --output=<dir>/logs/%A_%a.log \
 #     experiments/reveal/run.sbatch <dir> --stride 100
-# brms runs its four chains on four CPUs, lme4 on one.
+# lme4 on one:
+#   sbatch --array=0-99 --cpus-per-task=1 --mem=8G --output=<dir>/logs/%A_%a.log \
+#     experiments/reveal/run.sbatch <dir> --stride 100
 # the elements `collect` lists as unfinished go back without a stride, one per array task
 #SBATCH --job-name=reveal
 #SBATCH --time=1-00:00:00
