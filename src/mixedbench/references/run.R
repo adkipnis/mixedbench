@@ -21,7 +21,7 @@
 #                       effects
 #   chains.rds          per chain its metric, divergences, tree-depth hits, E-BFMI, step size,
 #                       leapfrog steps, mean acceptance statistic and warmup and sampling seconds
-#   model.stan          brms's Stan program
+#   model.stan          a reference's Stan program, as brms writes it
 #   standata.json       its Stan data, as CmdStan reads it
 # The draws are thinned as the level's settings say; chains.rds alone counts every iteration.
 # Python judges the bar on these files.
@@ -31,11 +31,11 @@
 # <dir>, <program>
 # -> brms's model, fitted at the level's settings    fitModel
 # -> its global and local draws, thinned             extractDraws
-# -> draws.rds, locals_summary.rds                   writeDraws
+# -> a reference's draws.rds, locals_summary.rds     writeDraws
+# -> and its model.stan, standata.json               writeProgram
 # -> or a fit's predictions.rds                      writePredictions
 # -> summary.rds, meta.rds                           writeSummary
 # -> chains.rds                                      writeChains
-# -> model.stan, standata.json                       writeProgram
 
 suppressPackageStartupMessages({
   library(brms)
@@ -99,6 +99,11 @@ writeDraws <- function(draws, factors, dir) {
   }
 }
 
+writeProgram <- function(model, dir) {
+  writeLines(stancode(model), file.path(dir, "model.stan"))
+  cmdstanr::write_stan_json(standata(model), file.path(dir, "standata.json"))
+}
+
 # the posterior predictive draws of `predicted`, thinned as extractDraws thins `draws`.
 # a group the fit never saw takes, in each draw, effects drawn from the population
 writePredictions <- function(model, draws, predicted, input, dir) {
@@ -157,11 +162,6 @@ writeChains <- function(model, max_treedepth, dir) {
   saveRDS(chains, file.path(dir, "chains.rds"))
 }
 
-writeProgram <- function(model, dir) {
-  writeLines(stancode(model), file.path(dir, "model.stan"))
-  cmdstanr::write_stan_json(standata(model), file.path(dir, "standata.json"))
-}
-
 # =====================================================================================
 # main
 # =====================================================================================
@@ -179,6 +179,7 @@ if (reference) {
   model <- fitModel(table, input, program)
   draws <- extractDraws(model, input$settings$thin)
   writeDraws(draws, input$summarized, dir)
+  writeProgram(model, dir)
 } else {
   seen <- as.logical(table$seen)  # pandas writes True and False, which read.csv keeps as text
   model <- fitModel(table[seen, ], input, program)
@@ -187,4 +188,3 @@ if (reference) {
 }
 writeSummary(draws, dir)
 writeChains(model, input$settings$max_treedepth, dir)
-writeProgram(model, dir)
