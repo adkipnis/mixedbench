@@ -53,3 +53,4 @@ In a study's directory:
 - **`records.jsonl`:** every record as a line, with the study's fitter and commit.
 
 The draws stay in the cluster's cache.
+The timing run's records are `timing-brms.jsonl` and `timing-lme4.jsonl` here.
