@@ -99,6 +99,17 @@ _HERE = Path(__file__).parent
 Ending = Literal['passed', 'bar', 'cap', 'error']
 
 
+def read_pins() -> dict[str, str]:
+    """Returns the versions of brms, cmdstanr and posterior in `renv.lock`, and CmdStan's."""
+    lock = json.loads((_HERE / 'renv.lock').read_text())['Packages']
+    return {
+        'brms': lock['brms']['Version'],
+        'cmdstanr': lock['cmdstanr']['Version'],
+        'posterior': lock['posterior']['Version'],
+        'cmdstan': CMDSTAN,
+    }
+
+
 @dataclass(frozen=True)
 class Outcome:
     """A row of `references.csv`.
@@ -185,13 +196,7 @@ class _Runner:
     def _check_stack() -> dict[str, str]:
         """Returns the installed versions of brms, cmdstanr, posterior and CmdStan,
         and raises where one differs from its pin."""
-        lock = json.loads((_HERE / 'renv.lock').read_text())['Packages']
-        pins = {
-            'brms': lock['brms']['Version'],
-            'cmdstanr': lock['cmdstanr']['Version'],
-            'posterior': lock['posterior']['Version'],
-            'cmdstan': CMDSTAN,
-        }
+        pins = read_pins()
         # R prints the installed versions in the order of `pins`
         script = (
             'cat(as.character(packageVersion("brms")), as.character(packageVersion("cmdstanr")), '
@@ -285,9 +290,8 @@ class _FitRunner(_Runner):
     def __init__(self, problem: Problem, dir: Path, fit: Fit, cap: float) -> None:
         super().__init__(problem, dir, cap)
         self.handoff = Handoff(problem, fit)
-        fold = self.dir / f'{fit.regime}-{fit.fold}'
-        self.dir = fold / f'{fit.level}-{fit.replication}'
-        self.program = fold / 'program'
+        self.dir = self.dir / fit.path
+        self.program = self.dir.parent / 'program'
 
     def _keep(self, work: Path) -> None:
         """The passing level's posterior predictive draws as parquet."""

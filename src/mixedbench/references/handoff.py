@@ -54,6 +54,11 @@ class Fit:
     level: int = 0  # under `reveal`, the own rows of each held group the fit sees
     replication: int = 0  # under `reveal`, the order in which they are shown
 
+    @property
+    def path(self) -> Path:
+        """Returns the fit's directory below its task's: its fold's, then its level's."""
+        return Path(f'{self.regime}-{self.fold}', f'{self.level}-{self.replication}')
+
 
 # =====================================================================================
 # the handoff
