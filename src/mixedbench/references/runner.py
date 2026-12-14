@@ -1,4 +1,5 @@
-"""runner.py defines a problem's reference run: a problem and a directory in, its outcome out.
+"""runner.py defines a problem's reference run, or a fit to one fold of a regime:
+a problem and a directory in, its outcome out.
 
 The run climbs the NUTS ladder (each level allocates more resources):
 `run.R` fits the problem with brms through cmdstanr,
@@ -14,7 +15,8 @@ a Problem, a directory, and a Fit or none for the reference
 -> the R stack, checked against the pins                        _Runner._check_stack
 -> each level fitted by run.R                                   _climb_ladder, _attempt_level, _fit
 -> its outcome, judged by the bar                               _passes
--> the draws as parquet, Stan's program and data                _keep
+-> the draws as parquet, Stan's program and data                _Runner._keep
+   or a fit's posterior predictive draws                        _FitRunner._keep
 -> the record, with null for a diagnostic R could not compute   _Runner.run, _nullify_non_finite
 -> the outcome                                                  run
 """
