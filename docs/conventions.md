@@ -10,6 +10,8 @@ last heading. The [ADRs](adr) give the reasons behind the larger ones.
 - **CI:** `ruff format` (100 columns, single quotes) and `pytest`, the slow tests included.
 - **argparse:** blocks wrapped in `# fmt: off` / `# fmt: on`.
 - **Dependencies:** an issue before adding a heavyweight one.
+- **Language bar:** `.gitattributes` sets `*.ipynb linguist-detectable=false` where notebooks
+  exist, since their outputs outweigh the code in GitHub's language bar.
 
 ## Design
 
@@ -83,6 +85,7 @@ After Ousterhout, *A Philosophy of Software Design*.
   prefix.
 - **Directories:** `dir`, not `folder`.
 - **DataFrames:** `table` and `tables`, never `df` or `frame`.
+- **Rows:** a row is one observation of a dataset, never one dataset of a batch.
 - **Leading underscore:** a pipeline step, or anything no other module imports.
 
 ## Code
@@ -145,7 +148,8 @@ After Ousterhout, *A Philosophy of Software Design*.
 ### Arrays and tensors
 
 - **Shapes:** commented inline on the line that returns them (`# (b, n, d)` for b datasets of n
-  rows and d columns), never in a docstring.
+  rows and d columns), never in a docstring, and left out where the line spells them out
+  (`np.full((b, n), np.nan)`).
 - **Reshaping:** `einops` where the package depends on it; never mutate a reused array in place.
 - **Vectorization:** broadcasting and advanced indexing, not loops; batch over datasets.
 - **Shape letters:** one lowercase letter per counted quantity, in shape comments and count
@@ -297,6 +301,8 @@ Markdown meets the same bar as code: simple, read top to bottom.
   caveats that leave the result unchanged belong in the code or the issue.
 - **Sentences:** short and plain, one per line, `<br>` between them in a paragraph.
 - **Bullets:** a bold label and one fact; a second fact is a second bullet, never a `<br>`.
+- **Summaries:** a result's verdict and its reason, without the numbers its table or figure
+  shows, which the conclusion's table carries.
 <!-- end of shared conventions -->
 
 ## In mixedbench
