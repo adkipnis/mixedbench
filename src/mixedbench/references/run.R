@@ -1,16 +1,21 @@
-# run.R fits one level of a problem's reference with brms through cmdstanr.
+# run.R fits one level of a problem's reference, or of a fit to one fold of a regime, with brms
+# through cmdstanr.
 #
-# Usage: Rscript run.R <dir>
+# Usage: Rscript run.R <dir> <program>
 # <dir> holds what Python hands over:
-#   table.csv           the aliased standardized table
+#   table.csv           the aliased standardized table; a fit's marks the rows it sees in `seen`,
+#                       and the response of the others is blank
 #   input.json          the formula, family, link, prior per class, the level's settings, the seed
 #                       and the factors to summarize
+# <program> is where cmdstanr compiles brms's Stan program, and where a later run reuses it.
 # run.R prints sessionInfo() first.
 # Then it writes back into <dir>, one data frame per file, since pyreadr reads no R lists:
-#   draws.rds           chain, iteration, the global variables brms keeps and the random
-#                       effects of every factor not summarized
+#   draws.rds           a reference's chain, iteration, the global variables brms keeps and the
+#                       random effects of every factor not summarized
 #   locals_summary.rds  per random effect of a summarized factor its mean, sd and 5/25/50/75/95%
 #                       quantiles, written only where a factor is summarized
+#   predictions.rds     a fit's chain, iteration and the posterior predictive draws of each row it
+#                       does not see, in order
 #   summary.rds         per global variable its rank-normalized R-hat, bulk and tail ESS
 #   meta.rds            the largest R-hat and the smallest bulk and tail ESS over the random
 #                       effects
@@ -23,10 +28,11 @@
 #
 # pipeline:
 # ---------
-# <dir>
+# <dir>, <program>
 # -> brms's model, fitted at the level's settings    fitModel
 # -> its global and local draws, thinned             extractDraws
 # -> draws.rds, locals_summary.rds                   writeDraws
+# -> or a fit's predictions.rds                      writePredictions
 # -> summary.rds, meta.rds                           writeSummary
 # -> chains.rds                                      writeChains
 # -> model.stan, standata.json                       writeProgram
@@ -51,13 +57,12 @@ localsOf <- function(x) grep("^r_", variables(x), value = TRUE)
 # the steps
 # =====================================================================================
 
-fitModel <- function(dir, input) {
-  table <- read.csv(file.path(dir, "table.csv"))
+fitModel <- function(table, input, program) {
   prior <- set_prior(unlist(input$prior), class = names(input$prior))
   family <- brmsfamily(input$family, link = input$link)
   settings <- input$settings
-  # cmdstanr compiles into <dir>, which lives across the levels, so a later level reuses the program
-  options(cmdstanr_write_stan_file_dir = dir)
+  # cmdstanr compiles into <program>, which outlives the level, so a later run reuses the program
+  options(cmdstanr_write_stan_file_dir = program)
   brm(
     as.formula(input$formula), data = table, family = family, prior = prior, backend = "cmdstanr",
     chains = settings$chains, cores = settings$cores, warmup = settings$warmup,
@@ -92,6 +97,23 @@ writeDraws <- function(draws, factors, dir) {
     effects <- summarise_draws(subset_draws(draws, variable = summarized), "mean", "sd", quantiles)
     saveRDS(as.data.frame(effects), file.path(dir, "locals_summary.rds"))
   }
+}
+
+# the posterior predictive draws of `predicted`, thinned as extractDraws thins `draws`.
+# a group the fit never saw takes, in each draw, effects drawn from the population
+writePredictions <- function(model, draws, predicted, input, dir) {
+  # the draws run chain after chain, and each chain's draws are a multiple of `thin`
+  ids <- seq(1, ndraws(model), by = input$settings$thin)
+  # posterior_predict draws from R's generator, not Stan's
+  set.seed(input$seed)
+  predictions <- posterior_predict(
+    model, newdata = predicted, draw_ids = ids, allow_new_levels = TRUE,
+    sample_new_levels = "gaussian"
+  )
+  saveRDS(
+    data.frame(chain = draws$.chain, iteration = draws$.iteration, predictions),
+    file.path(dir, "predictions.rds")
+  )
 }
 
 writeSummary <- function(draws, dir) {
@@ -146,11 +168,23 @@ writeProgram <- function(model, dir) {
 
 # first, so that R.log names the session however the level ends
 print(sessionInfo())
-dir <- commandArgs(trailingOnly = TRUE)[[1]]
+args <- commandArgs(trailingOnly = TRUE)
+dir <- args[[1]]
+program <- args[[2]]
 input <- jsonlite::read_json(file.path(dir, "input.json"))
-model <- fitModel(dir, input)
-draws <- extractDraws(model, input$settings$thin)
-writeDraws(draws, input$summarized, dir)
+table <- read.csv(file.path(dir, "table.csv"))
+# a reference sees every row, a fit the rows marked `seen`
+reference <- is.null(table$seen)
+if (reference) {
+  model <- fitModel(table, input, program)
+  draws <- extractDraws(model, input$settings$thin)
+  writeDraws(draws, input$summarized, dir)
+} else {
+  seen <- as.logical(table$seen)  # pandas writes True and False, which read.csv keeps as text
+  model <- fitModel(table[seen, ], input, program)
+  draws <- extractDraws(model, input$settings$thin)
+  writePredictions(model, draws, table[!seen, ], input, dir)
+}
 writeSummary(draws, dir)
 writeChains(model, input$settings$max_treedepth, dir)
 writeProgram(model, dir)

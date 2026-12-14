@@ -5,10 +5,12 @@ The run climbs the NUTS ladder (each level allocates more resources):
 and Python checks the convergence bar on the fit's diagnostics.
 The first passing level ends the run, and its draws are kept under the contract's names.
 brms, cmdstanr and posterior are pinned by `renv.lock`, CmdStan at `CMDSTAN`.
+A fit to one fold of a regime climbs the same ladder to the same bar,
+and keeps the posterior predictive draws of the rows it predicts instead.
 
 pipeline:
 ---------
-a Problem and a directory
+a Problem, a directory, and a Fit or none for the reference
 -> the R stack, checked against the pins                        _Runner._check_stack
 -> each level fitted by run.R                                   _climb_ladder, _attempt_level, _fit
 -> its outcome, judged by the bar                               _passes
@@ -31,7 +33,7 @@ from pathlib import Path
 from typing import Literal, TextIO
 
 from mixedbench.contract import Problem, contract_hash, digest_id
-from mixedbench.references.handoff import Handoff
+from mixedbench.references.handoff import Fit, Handoff
 
 CMDSTAN = '2.40.0'
 # the ladder: the settings of `brm()` per level.
@@ -114,11 +116,16 @@ class Outcome:
     cmdstan: str
 
 
-def run(problem: Problem, dir: Path) -> Outcome:
+def run(problem: Problem, dir: Path, fit: Fit | None = None, cap: float = CAP) -> Outcome:
     """Writes the run's files into a directory of `dir` named by the id's hash,
-    replacing an earlier run there.
+    replacing an earlier run there. The run stops after `cap` seconds.
+    A fit's files go into a directory below it named by the fit.
     Raises before any level where the R stack differs from its pins."""
-    return _Runner(problem, dir).run()
+    if fit is None:
+        runner = _Runner(problem, dir, cap)
+    else:
+        runner = _FitRunner(problem, dir, fit, cap)
+    return runner.run()
 
 
 # =====================================================================================
@@ -129,10 +136,12 @@ def run(problem: Problem, dir: Path) -> Outcome:
 class _Runner:
     """A problem's reference run, in a directory of its own."""
 
-    def __init__(self, problem: Problem, dir: Path) -> None:
+    def __init__(self, problem: Problem, dir: Path, cap: float) -> None:
         self.problem = problem
         self.handoff = Handoff(problem)
         self.dir = dir / digest_id(problem.id)
+        self.cap = cap
+        self.program = None  # compiled into the run's work directory, which every level reuses
 
     def run(self) -> Outcome:
         versions = self._check_stack()
@@ -163,6 +172,7 @@ class _Runner:
             'levels': attempts,
             'versions': versions,
         }
+        record |= self._describe()
         strict = _nullify_non_finite(record)
         (self.dir / 'run.json').write_text(json.dumps(strict, indent=2))
         return outcome
@@ -201,7 +211,7 @@ class _Runner:
         start = time.monotonic()
         for level in LEVELS:
             spent = time.monotonic() - start
-            timeout = CAP - spent
+            timeout = self.cap - spent
             attempt = self._attempt_level(work, level, log, timeout)
             attempts.append(attempt)
             if attempt['outcome'] != 'bar':
@@ -229,8 +239,9 @@ class _Runner:
         self.handoff.write(work, LEVELS[level])
         log.write(f'# level {level}\n')
         log.flush()
+        program = self.program or work
         process = subprocess.Popen(
-            ['Rscript', _HERE / 'run.R', work], stdout=log, stderr=subprocess.STDOUT
+            ['Rscript', _HERE / 'run.R', work, program], stdout=log, stderr=subprocess.STDOUT
         )
         try:
             process.wait(timeout=timeout)
@@ -261,6 +272,30 @@ class _Runner:
             draws.to_parquet(self.dir / f'{name}.parquet', index=False)
         for name in ('model.stan', 'standata.json'):
             shutil.copy(work / name, self.dir / name)
+
+    def _describe(self) -> dict:
+        """What the record adds to the outcome beyond the run's seed, aliases, levels and stack."""
+        return {}
+
+
+class _FitRunner(_Runner):
+    """A fit to one fold of a regime, in a directory below its task's.
+    Every fit of the fold reuses the fold's compiled program."""
+
+    def __init__(self, problem: Problem, dir: Path, fit: Fit, cap: float) -> None:
+        super().__init__(problem, dir, cap)
+        self.handoff = Handoff(problem, fit)
+        fold = self.dir / f'{fit.regime}-{fit.fold}'
+        self.dir = fold / f'{fit.level}-{fit.replication}'
+        self.program = fold / 'program'
+
+    def _keep(self, work: Path) -> None:
+        """The passing level's posterior predictive draws as parquet."""
+        predictions = self.handoff.read_predictions(work)
+        predictions.to_parquet(self.dir / 'predictions.parquet', index=False)
+
+    def _describe(self) -> dict:
+        return {'fit': asdict(self.handoff.fit), 'cap': self.cap}
 
 
 # =====================================================================================

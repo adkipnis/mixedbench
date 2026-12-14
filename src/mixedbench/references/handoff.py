@@ -20,6 +20,7 @@ a Problem, and a Fit or none for the reference
 -> the aliased table, a fit's seen rows then its predicted     table, _select_predicted
 -> the aliased table as CSV, the model as JSON                 write, formula
 -> brms's draws and summaries under the contract's names       read, _contract_names
+-> a fit's posterior predictive draws by the predicted rows     read_predictions
 -> the diagnostics R reported                                  diagnostics
 """
 
@@ -278,6 +279,17 @@ class Handoff:
         for factor in factors:
             names += local[factor]
         return names
+
+    def read_predictions(self, dir: Path) -> pd.DataFrame:
+        """Returns the posterior predictive draws R left in `dir`,
+        a column per predicted row named by its index in the problem's table."""
+        raw = pyreadr.read_r(dir / 'predictions.rds')[None]  # a column per predicted row, in order
+        predicted = self.table.index[~self.table['seen']]
+        draws = raw.iloc[:, 2:].astype('float64')
+        draws.columns = [str(row) for row in predicted]
+        draws.insert(0, 'chain', raw['chain'] - 1)
+        draws.insert(1, 'draw', raw['iteration'] - 1)  # within its chain
+        return draws
 
     def _read_summary(self, file: Path) -> pd.DataFrame:
         """Returns an R summary indexed by the contract's names."""
