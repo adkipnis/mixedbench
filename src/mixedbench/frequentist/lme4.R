@@ -89,8 +89,8 @@ fitWithin <- function(table, predicted, input) {
     # apart from the fit: a Poisson's null model may warn or fail where the fit does not
     distribution <- withConditions(distributionVariance(fitted$value$model, table, input$family))
     sigma2 <- if (length(distribution$error) > 0) NA else distribution$value
-    described <- c(fitted$value$described, sigma2_distribution = sigma2)
-    described <- c(described, fitted$value$predicted)  # NULL adds nothing
+    # a fit without predicted rows adds NULL, which adds nothing
+    described <- c(fitted$value$described, sigma2_distribution = sigma2, fitted$value$predicted)
   }
   seconds <- as.numeric(Sys.time() - start, units = "secs")
   status <- "ok"
@@ -176,21 +176,19 @@ describePredicted <- function(model, predicted) {
 # in the order they name them
 describeModes <- function(model, predicted) {
   fitted <- as.data.frame(ranef(model, condVar = TRUE))  # per factor, column and seen group
-  terms <- model@cnms  # per random term, its factor (the name) and its columns
-  covariances <- VarCorr(model)  # per term, in the order of cnms
   modes <- list()
-  for (i in seq_along(terms)) {
-    factor <- names(terms)[i]
-    stopifnot(factor %in% names(predicted))  # a column, not lme4's `herd:region`
-    groups <- unique(as.character(predicted[[factor]]))
-    for (column in terms[[i]]) {
-      own <- fitted[fitted$grpvar == factor & fitted$term == column, ]
+  for (term in describeTerms(model)) {
+    stopifnot(term$factor %in% names(predicted))  # a column, not lme4's `herd:region`
+    groups <- unique(as.character(predicted[[term$factor]]))
+    for (k in seq_along(term$columns)) {
+      column <- term$columns[[k]]
+      own <- fitted[fitted$grpvar == term$factor & fitted$term == column, ]
       at <- match(groups, as.character(own$grp))
       unseen <- is.na(at)
       modes[[length(modes) + 1]] <- data.frame(
-        factor = factor, group = groups, column = column,
+        factor = term$factor, group = groups, column = column,
         mode = ifelse(unseen, 0, own$condval[at]),
-        sd = ifelse(unseen, sqrt(covariances[[i]][column, column]), own$condsd[at])
+        sd = ifelse(unseen, sqrt(term$variances[[k]]), own$condsd[at])
       )
     }
   }
