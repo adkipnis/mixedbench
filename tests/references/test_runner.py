@@ -16,7 +16,7 @@ import pyreadr
 import pytest
 from mixedbench.contract import Problem, contract_hash, digest_id
 from mixedbench.references import runner
-from mixedbench.references.handoff import Handoff
+from mixedbench.references.handoff import Fit, Handoff
 
 from .conftest import (
     binomial_trials,
@@ -359,14 +359,11 @@ def test_a_thinned_level_stores_4000_draws_numbered_within_their_chain(
 
 
 @pytest.mark.brms
-def test_a_run_out_of_time_ends_as_cap_with_its_record(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_run_out_of_time_ends_as_cap_with_its_record(tmp_path: Path) -> None:
     """Three seconds do not cover loading brms, so level 0 times out; the record is written
     before the scheduler's limit would kill the job."""
-    monkeypatch.setattr(runner, 'CAP', 3)
     problem = fixture_problem()
-    outcome = runner.run(problem, tmp_path)
+    outcome = runner.run(problem, tmp_path, cap=3)
     dir = problem_dir(tmp_path, problem)
     assert (outcome.outcome, outcome.level) == ('cap', 0)
     assert [level['outcome'] for level in record(dir)['levels']] == ['cap']
@@ -374,17 +371,14 @@ def test_a_run_out_of_time_ends_as_cap_with_its_record(
 
 
 @pytest.mark.brms
-def test_a_rerun_leaves_no_file_of_the_earlier_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_rerun_leaves_no_file_of_the_earlier_run(tmp_path: Path) -> None:
     """A run whose contract hash moved may have passed: its draws must not sit beside the
     record of a rerun that ends otherwise, here at the cap."""
-    monkeypatch.setattr(runner, 'CAP', 3)
     problem = fixture_problem()
     dir = problem_dir(tmp_path, problem)
     dir.mkdir()
     (dir / 'globals.parquet').write_text('an earlier run')
-    runner.run(problem, tmp_path)
+    runner.run(problem, tmp_path, cap=3)
     assert files_in(dir) == ['R.log', 'run.json']
 
 
@@ -454,7 +448,7 @@ def test_a_summarized_factor_reaches_locals_summary_and_stays_out_of_draws_rds(
     handoff = Handoff(nested_problem())
     handoff.write(tmp_path, tiny_levels()[0])
     run_r = Path(runner.__file__).with_name('run.R')
-    fitted = subprocess.run(['Rscript', run_r, tmp_path], capture_output=True, text=True)
+    fitted = subprocess.run(['Rscript', run_r, tmp_path, tmp_path], capture_output=True, text=True)
     assert fitted.returncode == 0, fitted.stderr
     raw = pyreadr.read_r(tmp_path / 'draws.rds')[None]
     files = handoff.read(tmp_path)
@@ -463,3 +457,99 @@ def test_a_summarized_factor_reaches_locals_summary_and_stays_out_of_draws_rds(
     summary = files['locals_summary']
     assert list(summary.columns) == ['name', 'mean', 'sd', 'q5', 'q25', 'q50', 'q75', 'q95']
     assert summary['name'].tolist() == [f'r[block:plot][{j}]' for j in range(18)]
+
+
+# ==============================================================================================
+# a fit to one fold of a regime
+# ==============================================================================================
+
+UNSEEN = Fit('reveal', 1)  # level 0: the batch's groups unseen
+SHOWN = Fit('reveal', 1, level=2, replication=0)  # two own rows of each group shown
+
+
+def fit_dir(dir: Path, problem: Problem, fit: Fit) -> Path:
+    return problem_dir(dir, problem) / fit.path
+
+
+def program_files(dir: Path, problem: Problem, fit: Fit) -> dict[str, int]:
+    """Each file of the fold's compiled program, with the time it was last written."""
+    program = fit_dir(dir, problem, fit).parent / 'program'
+    return {path.name: path.stat().st_mtime_ns for path in program.iterdir()}
+
+
+def column_names(index: pd.Index) -> list[str]:
+    return [str(row) for row in index]
+
+
+@pytest.fixture(scope='module')
+def fitted(tmp_path_factory: pytest.TempPathFactory) -> tuple[Problem, Path, dict, dict]:
+    """Two fits of one fold, shared by the tests that read a passing fit,
+    with the fold's program as each left it."""
+    problem = fixture_problem()
+    dir = tmp_path_factory.mktemp('fits')
+    outcomes = {}
+    programs = {}
+    for fit in (UNSEEN, SHOWN):
+        outcomes[fit] = runner.run(problem, dir, fit, cap=600)
+        programs[fit] = program_files(dir, problem, fit)
+    return problem, dir, outcomes, programs
+
+
+@pytest.mark.brms
+def test_a_passing_fit_keeps_4000_draws_of_each_predicted_row_and_no_parameter(fitted) -> None:
+    """Above level 0, a fit predicts the test rows of its batch, a column each, named by the row's
+    index in the problem's table."""
+    problem, dir, outcomes, _ = fitted
+    held = problem.held('reveal', 1)
+    test = held.index[problem.table.loc[held.index, 'test']]
+    files = fit_dir(dir, problem, SHOWN)
+    draws = pd.read_parquet(files / 'predictions.parquet')
+    assert outcomes[SHOWN].outcome == 'passed'
+    assert files_in(files) == ['R.log', 'predictions.parquet', 'run.json']
+    assert list(draws.columns) == ['chain', 'draw', *column_names(test)]
+    assert draws_per_chain(files / 'predictions.parquet') == FOUR_CHAINS
+    assert (draws.dtypes.iloc[2:] == 'float64').all()
+
+
+@pytest.mark.brms
+def test_a_fit_records_its_name_and_cap_beside_the_tasks_seed(fitted) -> None:
+    problem, dir, _, _ = fitted
+    written = record(fit_dir(dir, problem, SHOWN))
+    assert written['fit'] == {'regime': 'reveal', 'fold': 1, 'level': 2, 'replication': 0}
+    assert written['cap'] == 600
+    assert written['seed'] == 75704431
+
+
+@pytest.mark.brms
+def test_a_group_the_fit_never_saw_is_predicted_from_the_population(fitted) -> None:
+    """At level 0 no group of the batch is seen, so each draw takes its effect from the population,
+    centered on 0. The posterior predictive mean of a row then sits on its fixed effects, which
+    least squares over the seen rows gives, as for the reference's intercept, within Monte Carlo
+    error. A column under another row's name would miss it."""
+    problem, dir, _, _ = fitted
+    seen = problem.standardized('reveal', 1)
+    held = problem.held('reveal', 1)
+    design = ['Intercept', 'x', 'sex']
+    fixed = np.linalg.lstsq(seen[design].to_numpy(), seen['y'].to_numpy(), rcond=None)[0]
+    expected = held[design].to_numpy() @ fixed  # (n,)
+    draws = pd.read_parquet(fit_dir(dir, problem, UNSEEN) / 'predictions.parquet')
+    predicted = draws[column_names(held.index)]
+    tolerance = 4 * predicted.std() / np.sqrt(400)
+    assert (abs(predicted.mean() - expected) < tolerance).all()
+
+
+@pytest.mark.brms
+def test_a_second_fit_of_a_fold_reuses_its_compiled_program(fitted) -> None:
+    """A compile takes longer than a small fit, and every fit of a fold runs one program."""
+    _, _, _, programs = fitted
+    assert programs[UNSEEN]
+    assert programs[SHOWN] == programs[UNSEEN]
+
+
+@pytest.mark.brms
+def test_a_fit_out_of_time_ends_as_cap_with_its_record(tmp_path: Path) -> None:
+    problem = fixture_problem()
+    outcome = runner.run(problem, tmp_path, SHOWN, cap=3)
+    files = fit_dir(tmp_path, problem, SHOWN)
+    assert (outcome.outcome, outcome.level) == ('cap', 0)
+    assert files_in(files) == ['R.log', 'run.json']

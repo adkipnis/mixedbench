@@ -11,9 +11,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pyreadr
+import pytest
 from mixedbench.contract import Problem
 from mixedbench.references import LEVELS
-from mixedbench.references.handoff import Handoff
+from mixedbench.references.handoff import Fit, Handoff
 from mixedbench.registry.row import SlopeTerm
 
 from .conftest import (
@@ -35,6 +36,14 @@ def written_model(problem: Problem, dir: Path, settings: dict = LEVELS[0]) -> di
     return json.loads((dir / 'input.json').read_text())
 
 
+def aliased(table: pd.DataFrame) -> pd.DataFrame:
+    """The fixture problem's model columns under their aliases, without the table's index."""
+    aliases = {'y': 'y', 'x1': 'x', 'x2': 'sex', 'g1': 'block'}
+    renamed = table[list(aliases.values())]
+    renamed.columns = list(aliases)
+    return renamed.reset_index(drop=True)
+
+
 # ==============================================================================================
 # write
 # ==============================================================================================
@@ -52,10 +61,7 @@ def test_the_table_reaches_r_standardized_under_aliases_without_the_intercept(
     Handoff(problem).write(tmp_path, LEVELS[0])
     # read correctly rounded, as R reads it, not by pandas' default conversion
     table = pd.read_csv(tmp_path / 'table.csv', float_precision='round_trip')
-    aliases = {'y': 'y', 'x1': 'x', 'x2': 'sex', 'g1': 'block'}
-    expected = problem.standardized('full')[list(aliases.values())]
-    expected.columns = list(aliases)
-    expected = expected.reset_index(drop=True)
+    expected = aliased(problem.standardized('full'))
     pd.testing.assert_frame_equal(table, expected, check_dtype=False, check_exact=True)
     assert table['g1'].dtype == 'int64'
 
@@ -148,6 +154,32 @@ def test_r_summarizes_the_random_effects_of_a_factor_above_1000_groups(tmp_path:
     for groups, summarized in ((1000, []), (1001, ['g1'])):
         model = written_model(many_groups(groups), tmp_path)
         assert model['summarized'] == summarized
+
+
+@pytest.mark.parametrize(
+    'fit, predicts',
+    [
+        pytest.param(Fit('reveal', 1, level=2, replication=3), 'test', id='a reveal level above 0 predicts the test rows'),
+        pytest.param(Fit('reveal', 1), 'held', id='reveal level 0 predicts every held row'),
+        pytest.param(Fit('groups', 3), 'held', id='a groups fold predicts every held row'),
+    ],
+)  # fmt: skip
+def test_a_fit_reaches_r_as_its_seen_rows_then_its_predicted_rows_without_a_response(
+    fit: Fit, predicts: str, tmp_path: Path
+) -> None:
+    """R fits the rows `standardized` shows the fit and predicts the rows its fold holds out:
+    every one at level 0, and above it the test rows, which every level predicts alike.
+    The predicted rows' response stays blank, so no fit reads it."""
+    problem = fixture_problem()
+    Handoff(problem, fit).write(tmp_path, LEVELS[0])
+    table = pd.read_csv(tmp_path / 'table.csv', float_precision='round_trip')
+    seen = problem.standardized(fit.regime, fit.fold, fit.level, fit.replication)
+    held = problem.held(fit.regime, fit.fold)
+    if predicts == 'test':
+        held = held[problem.table.loc[held.index, 'test']]
+    expected = pd.concat([aliased(seen), aliased(held).assign(y=np.nan)], ignore_index=True)
+    expected['seen'] = [True] * len(seen) + [False] * len(held)
+    pd.testing.assert_frame_equal(table, expected, check_dtype=False, check_exact=True)
 
 
 # ==============================================================================================

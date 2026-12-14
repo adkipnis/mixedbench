@@ -30,7 +30,7 @@ from pathlib import Path
 import pandas as pd
 from mixedbench.contract import FAMILY, digest_id, find_holders, with_composites
 from mixedbench.datasets import Loader
-from mixedbench.frequentist import Fit, fit
+from mixedbench.frequentist import TIMEOUT, Fit, fit
 from mixedbench.registry.installed import Preparations
 from mixedbench.registry.row import Row, parts, read_csv, write_csv
 from pipeline.frame import read_frame
@@ -43,7 +43,6 @@ HERE = Path(__file__).parent
 # globals
 # =====================================================================================
 RESPONSE_TYPES = ('continuous', 'binary', 'count')  # the families lme4 fits by the contract's rule
-TIMEOUT = 60 * 60  # seconds per fit
 ROW_STATISTICS = (
     'sigma2_fixed', 'sigma2_random', 'sigma2_residual', 'sigma2_distribution', 'sd_eta',
     'r2_marginal', 'r2_conditional',
