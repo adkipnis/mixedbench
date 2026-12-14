@@ -49,6 +49,7 @@ from typing import Literal, get_args
 
 import numpy as np
 import pandas as pd
+
 from mixedbench.registry.row import Row, parts
 
 # =====================================================================================
@@ -303,6 +304,42 @@ class Problem:
         self._check_selection(regime, fold)
         held = _mark_held_rows(self.table, regime, fold)
         return self._standardize(held, self.scales[regime][fold])
+
+    def revealed(self, batch: int) -> pd.DataFrame:
+        """Returns every row of the table, standardized under the reveal `batch`'s scales, with
+        the columns that select a fit's rows: `held` for the batch's own groups, `test`, and the
+        ranks. A fit at `level` in `replication` sees the rows without `held` and the held rows
+        ranked below `level`, as `standardized` selects them; all of a batch's fits share one
+        table, so a fitter reads it once."""
+        self._check_selection('reveal', batch)
+        every = pd.Series(True, index=self.table.index)
+        table = self._standardize(every, self.scales['reveal'][batch])
+        table['held'] = _mark_held_rows(self.table, 'reveal', batch)
+        table['test'] = self.table['test'] & table['held']
+        for rank in RANKS:
+            table[rank] = self.table[rank].where(table['held'], -1)
+        return table
+
+    def reveal_levels(self, batch: int, top: int | None = None) -> tuple[int, ...]:
+        """Returns 0 and the reveal levels a fit of `batch` needs: up to the first that shows
+        every own row of its largest group, as the levels above it add no row.
+        `top` caps the levels at a smaller one."""
+        self._check_selection('reveal', batch)
+        own = (self.table['reveal'] == batch) & ~self.table['test']
+        largest = int(self.table.loc[own, self.factors[0]].value_counts().max())
+        levels = [0]
+        for level in REVEAL_LEVELS:
+            if top is not None and level > top:
+                break
+            levels.append(level)
+            if level >= largest:
+                break
+        return tuple(levels)
+
+    @property
+    def reveal_batches(self) -> int:
+        """Returns the number of reveal batches."""
+        return len(self.scales['reveal'])
 
     def _check_selection(
         self, regime: Regime, fold: int, level: int = 0, replication: int = 0
