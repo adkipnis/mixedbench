@@ -285,6 +285,16 @@ class Handoff:
             names += local[factor]
         return names
 
+    def _read_summary(self, file: Path) -> pd.DataFrame:
+        """Returns an R summary indexed by the contract's names."""
+        summary = pyreadr.read_r(file)[None]  # a row per variable, as brms named it
+        summary['variable'] = summary['variable'].map(self._contract_names())
+        return summary.set_index('variable')
+
+    # ---------------------------------------------------------------------------------
+    # predictions.rds -> draws by predicted row
+    # ---------------------------------------------------------------------------------
+
     def read_predictions(self, dir: Path) -> pd.DataFrame:
         """Returns the posterior predictive draws R left in `dir`,
         a column per predicted row named by its index in the problem's table."""
@@ -295,12 +305,6 @@ class Handoff:
         draws.insert(0, 'chain', raw['chain'] - 1)
         draws.insert(1, 'draw', raw['iteration'] - 1)  # within its chain
         return draws
-
-    def _read_summary(self, file: Path) -> pd.DataFrame:
-        """Returns an R summary indexed by the contract's names."""
-        summary = pyreadr.read_r(file)[None]  # a row per variable, as brms named it
-        summary['variable'] = summary['variable'].map(self._contract_names())
-        return summary.set_index('variable')
 
     # ---------------------------------------------------------------------------------
     # summary.rds, chains.rds, meta.rds -> diagnostics
