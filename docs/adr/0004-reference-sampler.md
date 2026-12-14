@@ -1,5 +1,5 @@
 ---
-status: accepted, amended 2026-10-10, 2026-10-16, 2026-10-28 and 2026-10-30
+status: accepted, amended 2026-10-10, 2026-10-16, 2026-10-28, 2026-10-30 and 2026-12-14
 date: 2026-10-08
 ---
 
@@ -79,6 +79,9 @@ date: 2026-10-08
 - Decision: suite 1.1's references are fits to the full table (the posterior track). The
   fits to the seen rows of the predictive regimes come with suite 1.2.
 
+> Amended 2026-12-14 below: the runner fits the seen rows of the `groups` and `reveal` regimes
+> for an experiment, and these fits are not references.
+
 ## Amendment 2026-10-16: the runner's review (#70)
 
 **The bar in Python.**
@@ -138,3 +141,41 @@ date: 2026-10-08
 - Decision: the first run's `bar` and `cap` endings climb the whole ladder again with their
   seeds, and its passed runs stand, since neither the new level nor the longer cap of ADR 0002
   changes a run that passed.
+
+## Amendment 2026-12-14: fits to a regime's seen rows (#294)
+
+**Fits to the seen rows.**
+
+- Decision: the runner also fits the seen rows of one fold of the `groups` or the `reveal`
+  regime, at a level and a replication under `reveal`, and predicts the rows the fold holds
+  out: every one at level 0, and the batch's test rows above it.
+- Why level 0 predicts every held row: the experiment reads the fits above level 0 against
+  its prediction of the own rows they see.
+- Decision: these fits serve an experiment (`experiments/reveal`). They are not references,
+  admit no problem and ship in no suite, and the predictive track's ceiling still ships with
+  suite 1.2 (ADR 0005).
+- Why the runner: a fit that misses the bar does not sample the contract's posterior, and the
+  ladder, the bar and the pins already live in the runner.
+- Rejected: one level of a lighter sampler, four chains of 500 warmup and 500 draws (#293),
+  since a fit that misses the bar would still be scored.
+- Rejected: one R session per batch that fits every level and replication (#293), which would
+  write the call of `brm()`, the diagnostics and the rule for the rows a fit sees a second
+  time, in R.
+
+**Cap.**
+
+- Decision: a fit stops at a multiple of the seconds its task's reference run took over the
+  ladder, and the experiment's timing run on about ten light problems sets the multiple.
+  ADR 0002's compute cap still bounds the reference runs.
+- Why: a fit sees fewer rows than the full table, so the reference run of its task shows how
+  long it should take. A cap of one day per fit would let one stuck fit hold a cluster job for
+  a day.
+
+**What a fit keeps.**
+
+- Decision: a fit that passes the bar keeps 4,000 posterior predictive draws per predicted
+  row, thinned as the stored draws are, and the diagnostics of every level it ran, as
+  `run.json` records them for a reference. It keeps no parameter draws.
+- Decision: a fit that ends at `bar`, `cap` or `error` keeps its record alone.
+- Why: the log score and the CRPS need draws, not a mean and an SD, and the experiment scores
+  predictions, not parameters.
