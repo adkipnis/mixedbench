@@ -11,7 +11,9 @@ The scores follow in a study of their own.
 - **Levels:** per batch, 0 and each level up to the first that shows every own row of its largest
   group, since a level above it shows no new row.
 - **Empty batch:** level 0 alone, where no group of the batch keeps an own row.
-- **Replications:** one fit at level 0, which sees no own row, and one per replication above it.
+- **Replications:** one fit at level 0, which sees no own row, and at a level that shows every own
+  row of the batch's largest group, since their order changes neither; one per replication at each
+  level between.
 - **Rows:** a fit sees `Problem.standardized(regime, fold, level, replication)`, and predicts
   `Problem.held(regime, fold)` at level 0 and its test rows above it.
 - **brms:** the reference runs' ladder and bar ([ADR 0004](../../docs/adr/0004-reference-sampler.md)),
@@ -22,8 +24,8 @@ The scores follow in a study of their own.
 - **Tasks:** one `suite.select` call per fitter, recorded in the setup.
 - **Timing run:** the eleven light tasks of
   [#295's proof](https://github.com/adkipnis/mixedbench/issues/295) at the runner's cap, and lme4
-  on the seven it fits, at 39c0751. It set the cap's floor, since a fit's start and compile
-  outweigh its sampling where its task's reference run took a minute.
+  on the seven it fits, at 39c0751. It set the cap's floor
+  ([ADR 0004](../../docs/adr/0004-reference-sampler.md)).
 
 ## Steps
 
@@ -48,7 +50,8 @@ In a study's directory:
 - **`predictions.parquet`:** beside it, brms's `chain`, `draw` and 4,000 draws per predicted row, named
   by the row's index in the task's table; lme4's `row`, `eta` and `mu`.
 - **`modes.parquet`:** lme4's conditional mode and sd per factor, column and group of the
-  predicted rows.
+  predicted rows, named by their aliases, which run.json lists.
+- **`R.log`:** beside it, R's log of the fit.
 - **`<id hash>/<regime>-<fold>/program/`:** brms's program, compiled once per fold.
 - **`records.jsonl`:** every record as a line, with the study's fitter and commit.
 
