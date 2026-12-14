@@ -58,6 +58,11 @@ class Fit:
       None for a Poisson fit whose null model failed, since λ comes from it.
     - the variance partition: properties computed from these, R² and each factor's ICC over
       σ²_f + Σ σ²_g + σ²_ε + σ²_d, the adjusted ICC without σ²_f (the same authors).
+    - `predictions`: per row a fit predicts, by its index, the linear predictor `eta` and the mean
+      `mu`, with 0 for the effect of a group the fit never saw. None for a fit that predicts no row.
+    - `modes`: per factor, column of its terms and group of the predicted rows, the group's
+      conditional mode and its sd, 0 and the column's sd for a group the fit never saw.
+      None for a fit that predicts no row.
     """
 
     status: Status
@@ -72,6 +77,8 @@ class Fit:
     sd_eta: float | None = None  # over rows, of the linear predictor with the random effects
     max_abs_eta: float | None = None  # over rows, of the same linear predictor
     sigma2_distribution: float | None = None
+    predictions: pd.DataFrame | None = None
+    modes: pd.DataFrame | None = None
 
     @property
     def estimated(self) -> bool:
@@ -159,16 +166,28 @@ class Design:
     factors: tuple[Factor, ...]  # in lme4's order
 
 
-def fit(table: pd.DataFrame, formula: str, family: Family, dir: Path, timeout: float) -> Fit:
+def fit(
+    table: pd.DataFrame,
+    formula: str,
+    family: Family,
+    dir: Path,
+    timeout: float,
+    predicted: pd.DataFrame | None = None,
+) -> Fit:
     """Fits `formula` to `table` by lme4, its files in `dir`, and stops it after `timeout` seconds.
+    The fit predicts the rows of `predicted`, whose columns are the table's.
     A formula without a random term is a model documented in words, and runs no fit.
     Raises where R ends without a fit's output or lme4 differs from its pin."""
     if '|' not in formula:
         return Fit('no_formula')
     dir.mkdir(parents=True, exist_ok=True)
-    _write(table, {'formula': formula, 'family': family, 'timeout': timeout}, dir)
+    model = {'formula': formula, 'family': family, 'timeout': timeout}
+    if predicted is not None:
+        predicted.to_csv(dir / 'predicted.csv', index=False)
+        model['predicted'] = 'predicted.csv'
+    _write(table, model, dir)
     _run_r('fit', dir)
-    return _read(dir)
+    return _read(dir, predicted)
 
 
 def build_design(table: pd.DataFrame, formula: str, family: Family) -> Design:
@@ -227,8 +246,13 @@ def _read_output(dir: Path) -> dict:
     return output
 
 
-def _read(dir: Path) -> Fit:
+def _read(dir: Path, predicted: pd.DataFrame | None) -> Fit:
     output = _read_output(dir)
+    if 'predictions' in output:  # a fit that ended with estimates and predicted rows
+        output['predictions'] = pd.DataFrame(output['predictions'], index=predicted.index)
+        # JSON writes a mode of 0 as an integer, and a fold of unseen groups has no other
+        modes = pd.DataFrame(output['modes'])
+        output['modes'] = modes.astype({'mode': float, 'sd': float})
     terms = []
     for term in output['terms']:
         correlations = tuple(tuple(row) for row in term['correlations'])

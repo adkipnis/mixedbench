@@ -5,7 +5,9 @@
 # <dir> holds what Python hands over:
 #   table.csv    the table
 #   input.json   the formula, the family, the seconds after which a fit stops,
-#                each categorical column's levels in order and the ordered ones
+#                each categorical column's levels in order and the ordered ones,
+#                and the file of the rows a fit predicts, if any
+#   predicted.csv  the rows a fit predicts, with the table's columns
 # lme4.R prints sessionInfo() first. Then it writes output.json back into <dir>, with lme4's
 # version and per mode:
 #   fit     how the fit ended, its seconds, warnings or error and observations,
@@ -14,7 +16,8 @@
 #           per random term its factor, columns, variances and correlations, sigma,
 #           per factor the random variance, the fixed predictor's variance,
 #           the sd and the largest absolute value of the linear predictor,
-#           and the distribution variance
+#           and the distribution variance; with predicted rows, each one's linear predictor and mean
+#           and per random term each column's conditional mode and sd for their groups
 #   design  the rows lme4 keeps, y as the fit reads it, X and its column names,
 #           the offset, and per factor its name, terms, levels, Z and each row's level
 #
@@ -25,6 +28,7 @@
 # fit:
 # -> lme4's fit of the formula, within the limit  fitWithin, callLme4
 # -> its estimates and variance components        describeFit
+# -> the predicted rows' predictions and modes     describePredicted, describeModes
 # -> the distribution variance                    distributionVariance
 # -> how it ended                                 fitWithin
 # design:
@@ -52,12 +56,10 @@ UNFITTED <- list(
 
 # a categorical column is read as text, then coded by its levels;
 # a value that is no level would be lost as a missing value
-readTable <- function(dir, input) {
+readTable <- function(file, input) {
   columns <- names(input$levels)
   classes <- setNames(rep("character", length(columns)), columns)
-  table <- read.csv(
-    file.path(dir, "table.csv"), check.names = FALSE, colClasses = classes, na.strings = ""
-  )
+  table <- read.csv(file, check.names = FALSE, colClasses = classes, na.strings = "")
   for (column in columns) {
     levels <- unlist(input$levels[[column]])
     coded <- factor(table[[column]], levels = levels, ordered = column %in% unlist(input$ordered))
@@ -69,14 +71,17 @@ readTable <- function(dir, input) {
 
 # the fit and its description within the time limit, its warnings kept, and how it ended:
 # the worst of ok, singular, warning, timeout and error
-fitWithin <- function(table, input) {
+fitWithin <- function(table, predicted, input) {
   start <- Sys.time()
   # within this call: set at the script's top level, the limit would end with its own line
   setTimeLimit(elapsed = input$timeout, transient = TRUE)
   on.exit(setTimeLimit())
   fitted <- withConditions({
     model <- suppressMessages(callLme4(table, input, lmer, glmer))
-    list(model = model, described = describeFit(model, input$family), singular = isSingular(model))
+    list(
+      model = model, described = describeFit(model, input$family), singular = isSingular(model),
+      predicted = describePredicted(model, predicted)
+    )
   })
   described <- c(UNFITTED, sigma2_distribution = NA)
   distribution <- list(warnings = character(), error = character())
@@ -85,6 +90,7 @@ fitWithin <- function(table, input) {
     distribution <- withConditions(distributionVariance(fitted$value$model, table, input$family))
     sigma2 <- if (length(distribution$error) > 0) NA else distribution$value
     described <- c(fitted$value$described, sigma2_distribution = sigma2)
+    described <- c(described, fitted$value$predicted)  # NULL adds nothing
   }
   seconds <- as.numeric(Sys.time() - start, units = "secs")
   status <- "ok"
@@ -150,6 +156,45 @@ describeFit <- function(model, family) {
     sigma2_fixed = var(as.vector(getME(model, "X") %*% estimates)),
     sd_eta = sd(eta), max_abs_eta = max(abs(eta))
   )
+}
+
+# each predicted row's linear predictor and mean, and the conditional modes of their groups;
+# the fit draws a group it never saw from the population, with an effect of 0 and the term's sd
+describePredicted <- function(model, predicted) {
+  if (is.null(predicted)) {
+    return(NULL)
+  }
+  eta <- predict(model, newdata = predicted, allow.new.levels = TRUE, type = "link")
+  mu <- predict(model, newdata = predicted, allow.new.levels = TRUE, type = "response")
+  list(
+    predictions = data.frame(eta = unname(eta), mu = unname(mu)),
+    modes = describeModes(model, predicted)
+  )
+}
+
+# per random term, each column's conditional mode and sd for the groups of the predicted rows,
+# in the order they name them
+describeModes <- function(model, predicted) {
+  fitted <- as.data.frame(ranef(model, condVar = TRUE))  # per factor, column and seen group
+  terms <- model@cnms  # per random term, its factor (the name) and its columns
+  covariances <- VarCorr(model)  # per term, in the order of cnms
+  modes <- list()
+  for (i in seq_along(terms)) {
+    factor <- names(terms)[i]
+    stopifnot(factor %in% names(predicted))  # a column, not lme4's `herd:region`
+    groups <- unique(as.character(predicted[[factor]]))
+    for (column in terms[[i]]) {
+      own <- fitted[fitted$grpvar == factor & fitted$term == column, ]
+      at <- match(groups, as.character(own$grp))
+      unseen <- is.na(at)
+      modes[[length(modes) + 1]] <- data.frame(
+        factor = factor, group = groups, column = column,
+        mode = ifelse(unseen, 0, own$condval[at]),
+        sd = ifelse(unseen, sqrt(covariances[[i]][column, column]), own$condsd[at])
+      )
+    }
+  }
+  do.call(rbind, modes)
 }
 
 describeTerms <- function(model) {
@@ -273,9 +318,11 @@ args <- commandArgs(trailingOnly = TRUE)
 mode <- args[[1]]
 dir <- args[[2]]
 input <- jsonlite::read_json(file.path(dir, "input.json"))
-table <- readTable(dir, input)
+table <- readTable(file.path(dir, "table.csv"), input)
 if (mode == "fit") {
-  output <- fitWithin(table, input)
+  predicted <- NULL
+  if (!is.null(input$predicted)) predicted <- readTable(file.path(dir, input$predicted), input)
+  output <- fitWithin(table, predicted, input)
 } else {
   output <- describeDesign(callLme4(table, input, lFormula, glFormula))
 }
