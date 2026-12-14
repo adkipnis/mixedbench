@@ -36,6 +36,14 @@ def written_model(problem: Problem, dir: Path, settings: dict = LEVELS[0]) -> di
     return json.loads((dir / 'input.json').read_text())
 
 
+def aliased(table: pd.DataFrame) -> pd.DataFrame:
+    """The fixture problem's model columns under their aliases, without the table's index."""
+    aliases = {'y': 'y', 'x1': 'x', 'x2': 'sex', 'g1': 'block'}
+    renamed = table[list(aliases.values())]
+    renamed.columns = list(aliases)
+    return renamed.reset_index(drop=True)
+
+
 # ==============================================================================================
 # write
 # ==============================================================================================
@@ -53,10 +61,7 @@ def test_the_table_reaches_r_standardized_under_aliases_without_the_intercept(
     Handoff(problem).write(tmp_path, LEVELS[0])
     # read correctly rounded, as R reads it, not by pandas' default conversion
     table = pd.read_csv(tmp_path / 'table.csv', float_precision='round_trip')
-    aliases = {'y': 'y', 'x1': 'x', 'x2': 'sex', 'g1': 'block'}
-    expected = problem.standardized('full')[list(aliases.values())]
-    expected.columns = list(aliases)
-    expected = expected.reset_index(drop=True)
+    expected = aliased(problem.standardized('full'))
     pd.testing.assert_frame_equal(table, expected, check_dtype=False, check_exact=True)
     assert table['g1'].dtype == 'int64'
 
@@ -149,14 +154,6 @@ def test_r_summarizes_the_random_effects_of_a_factor_above_1000_groups(tmp_path:
     for groups, summarized in ((1000, []), (1001, ['g1'])):
         model = written_model(many_groups(groups), tmp_path)
         assert model['summarized'] == summarized
-
-
-def aliased(table: pd.DataFrame) -> pd.DataFrame:
-    """The fixture problem's model columns under their aliases, without the table's index."""
-    aliases = {'y': 'y', 'x1': 'x', 'x2': 'sex', 'g1': 'block'}
-    renamed = table[list(aliases.values())]
-    renamed.columns = list(aliases)
-    return renamed.reset_index(drop=True)
 
 
 @pytest.mark.parametrize(
