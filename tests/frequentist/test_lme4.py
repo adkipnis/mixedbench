@@ -46,6 +46,10 @@ def crossed_large() -> pd.DataFrame:
     return pd.DataFrame({'g': g, 'h': h, 'x': x, 'y': y})
 
 
+def logistic(eta: np.ndarray) -> np.ndarray:
+    return 1 / (1 + np.exp(-eta))
+
+
 def generalized(family: str) -> pd.DataFrame:
     """Ten groups of 20 rows, a covariate and a group intercept on the link scale."""
     rng = np.random.default_rng(3)
@@ -53,7 +57,7 @@ def generalized(family: str) -> pd.DataFrame:
     x = rng.normal(0, 1, len(g))
     eta = -0.3 + 0.8 * x + rng.normal(0, 0.7, 10)[g]
     if family == 'bernoulli':
-        y = rng.binomial(1, 1 / (1 + np.exp(-eta)))
+        y = rng.binomial(1, logistic(eta))
     else:
         y = rng.poisson(np.exp(eta))
     return pd.DataFrame({'g': [f'g{j}' for j in g], 'x': x, 'y': y})
@@ -72,7 +76,7 @@ def simulated(family: str) -> pd.DataFrame:
     if family == 'gaussian':
         y = eta + rng.normal(0, 1, n)
     elif family == 'bernoulli':
-        y = rng.binomial(1, 1 / (1 + np.exp(-eta)))
+        y = rng.binomial(1, logistic(eta))
     else:
         y = rng.poisson(np.exp(eta))
     return pd.DataFrame({'g': [f'g{j}' for j in g], 'h': [f'h{j}' for j in h], 'x': x, 'y': y})
@@ -416,20 +420,24 @@ def test_a_message_is_one_line(tmp_path):
 # ==============================================================================================
 
 
-def split_one_way() -> tuple[pd.DataFrame, pd.DataFrame]:
-    """The balanced one-way design without its group g5, and the rows the fit predicts with a blank
-    response: g5's, which it never sees, and two rows of g0, which it sees."""
-    table = balanced_one_way()
-    unseen = table['g'] == 'g5'
+def split(table: pd.DataFrame, group: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The rows of every group but `group`, which a fit sees, and the rows it predicts with a blank
+    response: `group`'s, which it never sees, and the table's first two, which it sees."""
+    unseen = table['g'] == group
     predicted = pd.concat([table[unseen], table[:2]]).assign(y=np.nan)
     return table[~unseen], predicted
+
+
+def fixed_part(fitted: Fit, x: pd.Series) -> pd.Series:
+    """Xβ̂ of a fit of `y ~ x + ...` at the covariate `x`."""
+    return fitted.fixed['(Intercept)'][0] + fitted.fixed['x'][0] * x
 
 
 @pytest.mark.lme4
 def test_a_fit_predicts_each_row_with_zero_effect_for_a_group_it_never_saw(tmp_path):
     """A seen group's linear predictor adds its conditional mode to the grand mean, an unseen
     group's adds 0. The identity link makes the mean the linear predictor."""
-    seen, predicted = split_one_way()
+    seen, predicted = split(balanced_one_way(), 'g5')
     reml = solve_one_way(seen)
     modes = reml.modes.reindex(predicted['g'], fill_value=0.0).to_numpy()
     eta = reml.grand + modes
@@ -444,7 +452,7 @@ def test_a_fit_predicts_each_row_with_zero_effect_for_a_group_it_never_saw(tmp_p
 def test_a_fit_returns_each_predicted_groups_conditional_mode_and_sd(tmp_path):
     """A seen group's mode and sd follow the closed form. An unseen group's are 0 and τ, since the
     fit draws it from the population. The groups come in the order the predicted rows name them."""
-    seen, predicted = split_one_way()
+    seen, predicted = split(balanced_one_way(), 'g5')
     reml = solve_one_way(seen)
     expected = pd.DataFrame({
         'factor': ['g', 'g'],
@@ -470,8 +478,7 @@ def test_a_fold_of_unseen_groups_is_predicted_by_the_fixed_part_and_the_populati
 
     fitted = fit(table[~unseen], 'y ~ x + (x || g)', 'gaussian', tmp_path, TIMEOUT, predicted)
 
-    intercept, slope = fitted.fixed['(Intercept)'][0], fitted.fixed['x'][0]
-    eta = intercept + slope * predicted['x']
+    eta = fixed_part(fitted, predicted['x'])
     expected = pd.DataFrame({'eta': eta, 'mu': eta})
     pd.testing.assert_frame_equal(fitted.predictions, expected, rtol=1e-9)
     [(variance,), (slope_variance,)] = [term.variances for term in fitted.terms]
@@ -489,27 +496,25 @@ def test_a_fold_of_unseen_groups_is_predicted_by_the_fixed_part_and_the_populati
 @pytest.mark.parametrize(
     ('family', 'mean'),
     [
-        pytest.param('bernoulli', lambda eta: 1 / (1 + np.exp(-eta)), id='bernoulli: the logistic'),
+        pytest.param('bernoulli', logistic, id='bernoulli: the logistic'),
         pytest.param('poisson', np.exp, id='poisson: the exponential'),
     ],
 )
 def test_a_generalized_fit_predicts_the_mean_by_the_inverse_link(tmp_path, family, mean):
     """The unseen group g9 sits at Xβ̂ on the link scale."""
-    table = generalized(family)
-    unseen = table['g'] == 'g9'
-    predicted = pd.concat([table[unseen], table[:2]]).assign(y=np.nan)
+    seen, predicted = split(generalized(family), 'g9')
 
-    fitted = fit(table[~unseen], 'y ~ x + (1 | g)', family, tmp_path, TIMEOUT, predicted)
+    fitted = fit(seen, 'y ~ x + (1 | g)', family, tmp_path, TIMEOUT, predicted)
 
     predictions = fitted.predictions
-    intercept, slope = fitted.fixed['(Intercept)'][0], fitted.fixed['x'][0]
-    fixed = intercept + slope * predicted.loc[unseen[unseen].index, 'x']
-    assert predictions['eta'][fixed.index].to_numpy() == pytest.approx(fixed.to_numpy(), rel=1e-9)
+    unseen = predicted['g'] == 'g9'
+    eta = fixed_part(fitted, predicted.loc[unseen, 'x'])
+    assert predictions.loc[unseen, 'eta'].to_numpy() == pytest.approx(eta.to_numpy(), rel=1e-9)
     assert predictions['mu'].to_numpy() == pytest.approx(mean(predictions['eta']), rel=1e-9)
 
 
 @pytest.mark.lme4
-def test_a_fit_without_predicted_rows_writes_todays_output(tmp_path):
+def test_a_fit_without_predicted_rows_writes_output_json_as_pipeline_fits_reads_it(tmp_path):
     """pipeline/fits.py reads output.json, which the predicted rows leave as it was."""
     fitted = fit(balanced_one_way(), 'y ~ 1 + (1 | g)', 'gaussian', tmp_path, TIMEOUT)
 
