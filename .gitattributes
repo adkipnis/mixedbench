@@ -1,3 +1,5 @@
 # Test fixtures are bytes: a Windows checkout must not rewrite their line endings (an ASCII
 # RData's magic stops parsing). -text, not binary, so diffs of the text fixtures still show.
 **/fixtures/** -text
+# GitHub's language bar leaves out notebooks, whose outputs outweigh the code.
+*.ipynb linguist-detectable=false
