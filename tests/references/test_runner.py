@@ -467,17 +467,13 @@ UNSEEN = Fit('reveal', 1)  # level 0: the batch's groups unseen
 SHOWN = Fit('reveal', 1, level=2, replication=0)  # two own rows of each group shown
 
 
-def fold_dir(dir: Path, problem: Problem, fit: Fit) -> Path:
-    return problem_dir(dir, problem) / f'{fit.regime}-{fit.fold}'
-
-
 def fit_dir(dir: Path, problem: Problem, fit: Fit) -> Path:
-    return fold_dir(dir, problem, fit) / f'{fit.level}-{fit.replication}'
+    return problem_dir(dir, problem) / fit.path
 
 
 def program_files(dir: Path, problem: Problem, fit: Fit) -> dict[str, int]:
     """Each file of the fold's compiled program, with the time it was last written."""
-    program = fold_dir(dir, problem, fit) / 'program'
+    program = fit_dir(dir, problem, fit).parent / 'program'
     return {path.name: path.stat().st_mtime_ns for path in program.iterdir()}
 
 
