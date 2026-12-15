@@ -6,6 +6,7 @@ Its elements are the folds of its tasks: each of the `groups` regime at level 0,
 batch at every level up to the first that shows all its own rows. A level that shows no own row or
 all of them is fitted once, since the rows' order cannot change it; each level between, once per
 replication.
+A subset keeps the first reveal batches, the levels up to a top one and the first replications.
 A Slurm array task runs the fits of one element in turn, so the fits of a fold share brms's program.
 Every fit writes run.json last, and a rerun skips the fits that have one.
 
@@ -81,7 +82,7 @@ def list_fits(
     table: pd.DataFrame,
     regime: Regime,
     fold: int,
-    top: int | None = None,
+    top: int = REVEAL_LEVELS[-1],
     replications: int = REPLICATIONS,
 ) -> list[Fit]:
     """Returns a fold's fits: one of a `groups` fold. A reveal batch has one at level 0, which
@@ -93,7 +94,7 @@ def list_fits(
     largest = count_own_rows(table, fold)
     fits = [Fit('reveal', fold)]
     for level in list_levels(largest)[1:]:
-        if top is not None and level > top:
+        if level > top:
             break
         count = 1 if level >= largest else replications
         fits += [Fit('reveal', fold, level, replication) for replication in range(count)]
@@ -107,8 +108,8 @@ def list_fits(
 
 class Study:
     """One fitter over a task list, in a directory of its own.
-    Its setup.json holds the fitter, the commit, the pins, the tasks and per element its fits and
-    their cap."""
+    Its setup.json holds the fitter, the commit, the pins, the tasks, the subset and per element
+    its fits and their cap."""
 
     def __init__(self, dir: Path) -> None:
         self.dir = dir
@@ -119,29 +120,29 @@ class Study:
     # ---------------------------------------------------------------------------------
 
     def plan(
-        self, fitter: Fitter, ids: list[str], select: dict | None, subset: dict | None = None
+        self,
+        fitter: Fitter,
+        ids: list[str],
+        select: dict | None,
+        *,
+        batches: int | None,
+        top: int,
+        replications: int,
     ) -> None:
         """Writes setup.json, refusing to replace one that differs: a changed setup starts a new
         study in a directory of its own.
-        A subset keeps the first `batches` reveal batches, the levels up to `top` and the first
-        `replications`; setup.json records it."""
-        subset = {k: v for k, v in (subset or {}).items() if v is not None}
+        A subset keeps the first `batches` reveal batches, all of them if None, the levels up to
+        `top` and the first `replications` of each."""
         elements = []
         for id in ids:
             problem = suite.load(id, CACHE)
             cap = self._read_cap(fitter, id)
             for regime in REGIMES:
-                folds = len(problem.scales[regime])
-                if regime == 'reveal' and 'batches' in subset:
-                    folds = min(folds, subset['batches'])
-                for fold in range(folds):
-                    fits = list_fits(
-                        problem.table,
-                        regime,
-                        fold,
-                        subset.get('top'),
-                        subset.get('replications', REPLICATIONS),
-                    )
+                folds = range(len(problem.scales[regime]))
+                if regime == 'reveal':
+                    folds = folds[:batches]
+                for fold in folds:
+                    fits = list_fits(problem.table, regime, fold, top, replications)
                     pairs = [[fit.level, fit.replication] for fit in fits]
                     elements.append(
                         {'id': id, 'regime': regime, 'fold': fold, 'cap': cap, 'fits': pairs}
@@ -153,10 +154,11 @@ class Study:
             'pins': pins,
             'select': select,
             'ids': ids,
+            'batches': batches,
+            'top': top,
+            'replications': replications,
             'elements': elements,
         }
-        if subset:  # a full study's setup.json keeps its keys
-            setup['subset'] = subset
         if self.setup.exists() and json.loads(self.setup.read_text()) != setup:
             raise RuntimeError(
                 f'{self.setup} holds another setup: plan this one in a new directory'
@@ -311,8 +313,8 @@ if __name__ == '__main__':
     tasks.add_argument('--select', type=json.loads, help="suite.select's arguments as JSON")
     tasks.add_argument('--ids', nargs='+', help='the tasks by id, as for the timing run')
     plan.add_argument('--batches', type=int, help='a subset: the first reveal batches')
-    plan.add_argument('--top', type=int, help='a subset: the reveal levels up to this one')
-    plan.add_argument('--replications', type=int, choices=range(1, REPLICATIONS + 1), help='a subset: the first replications of each level')
+    plan.add_argument('--top', type=int, choices=(0, *REVEAL_LEVELS), default=REVEAL_LEVELS[-1], help='a subset: the reveal levels up to this one')
+    plan.add_argument('--replications', type=int, choices=range(1, REPLICATIONS + 1), default=REPLICATIONS, help='a subset: the first replications of each level')
     run = commands.add_parser('run', help='the fits of one element, or of every stride-th from it')
     run.add_argument('dir', type=Path, help="the study's directory")
     run.add_argument('index', type=int, help="the element's 0-based index in setup.json")
@@ -325,8 +327,14 @@ if __name__ == '__main__':
     match args.command:
         case 'plan':
             ids = args.ids or list(suite.select(**args.select)['id'])
-            subset = {'batches': args.batches, 'top': args.top, 'replications': args.replications}
-            study.plan(args.fitter, ids, args.select, subset)
+            study.plan(
+                args.fitter,
+                ids,
+                args.select,
+                batches=args.batches,
+                top=args.top,
+                replications=args.replications,
+            )
         case 'run':
             study.run(args.index, args.stride)
         case 'collect':

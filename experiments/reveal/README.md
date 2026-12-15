@@ -47,7 +47,8 @@ setup's. A rerun skips the fits with a record, so the elements `collect` lists g
 
 In a study's directory:
 
-- **`setup.json`:** the fitter, the commit, the pins, the tasks, and per element its fits and cap.
+- **`setup.json`:** the fitter, the commit, the pins, the tasks, the subset, and per element its
+  fits and cap.
 - **`<id hash>/<regime>-<fold>/<level>-<replication>/run.json`:** a fit's record, written last.
 - **`predictions.parquet`:** beside it, brms's `chain`, `draw` and 4,000 draws per predicted row, named
   by the row's index in the task's table; lme4's `row`, `eta` and `mu`.
