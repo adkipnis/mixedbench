@@ -77,17 +77,26 @@ def list_levels(largest: int) -> tuple[int, ...]:
     return tuple(levels)
 
 
-def list_fits(table: pd.DataFrame, regime: Regime, fold: int) -> list[Fit]:
+def list_fits(
+    table: pd.DataFrame,
+    regime: Regime,
+    fold: int,
+    top: int | None = None,
+    replications: int = REPLICATIONS,
+) -> list[Fit]:
     """Returns a fold's fits: one of a `groups` fold. A reveal batch has one at level 0, which
     sees no own row, and one at a level that shows every own row of its largest group, since
-    their order cannot change either; each level between has one per replication."""
+    their order cannot change either; each level between has one per replication.
+    A subset stops at level `top` and fits the first `replications` of each level between."""
     if regime == 'groups':
         return [Fit('groups', fold)]
     largest = count_own_rows(table, fold)
     fits = [Fit('reveal', fold)]
     for level in list_levels(largest)[1:]:
-        replications = 1 if level >= largest else REPLICATIONS
-        fits += [Fit('reveal', fold, level, replication) for replication in range(replications)]
+        if top is not None and level > top:
+            break
+        count = 1 if level >= largest else replications
+        fits += [Fit('reveal', fold, level, replication) for replication in range(count)]
     return fits
 
 
@@ -109,16 +118,30 @@ class Study:
     # tasks -> elements -> setup.json
     # ---------------------------------------------------------------------------------
 
-    def plan(self, fitter: Fitter, ids: list[str], select: dict | None) -> None:
+    def plan(
+        self, fitter: Fitter, ids: list[str], select: dict | None, subset: dict | None = None
+    ) -> None:
         """Writes setup.json, refusing to replace one that differs: a changed setup starts a new
-        study in a directory of its own."""
+        study in a directory of its own.
+        A subset keeps the first `batches` reveal batches, the levels up to `top` and the first
+        `replications`; setup.json records it."""
+        subset = {k: v for k, v in (subset or {}).items() if v is not None}
         elements = []
         for id in ids:
             problem = suite.load(id, CACHE)
             cap = self._read_cap(fitter, id)
             for regime in REGIMES:
-                for fold in range(len(problem.scales[regime])):
-                    fits = list_fits(problem.table, regime, fold)
+                folds = len(problem.scales[regime])
+                if regime == 'reveal' and 'batches' in subset:
+                    folds = min(folds, subset['batches'])
+                for fold in range(folds):
+                    fits = list_fits(
+                        problem.table,
+                        regime,
+                        fold,
+                        subset.get('top'),
+                        subset.get('replications', REPLICATIONS),
+                    )
                     pairs = [[fit.level, fit.replication] for fit in fits]
                     elements.append(
                         {'id': id, 'regime': regime, 'fold': fold, 'cap': cap, 'fits': pairs}
@@ -132,6 +155,8 @@ class Study:
             'ids': ids,
             'elements': elements,
         }
+        if subset:  # a full study's setup.json keeps its keys
+            setup['subset'] = subset
         if self.setup.exists() and json.loads(self.setup.read_text()) != setup:
             raise RuntimeError(
                 f'{self.setup} holds another setup: plan this one in a new directory'
@@ -285,6 +310,9 @@ if __name__ == '__main__':
     tasks = plan.add_mutually_exclusive_group(required=True)
     tasks.add_argument('--select', type=json.loads, help="suite.select's arguments as JSON")
     tasks.add_argument('--ids', nargs='+', help='the tasks by id, as for the timing run')
+    plan.add_argument('--batches', type=int, help='a subset: the first reveal batches')
+    plan.add_argument('--top', type=int, help='a subset: the reveal levels up to this one')
+    plan.add_argument('--replications', type=int, choices=range(1, REPLICATIONS + 1), help='a subset: the first replications of each level')
     run = commands.add_parser('run', help='the fits of one element, or of every stride-th from it')
     run.add_argument('dir', type=Path, help="the study's directory")
     run.add_argument('index', type=int, help="the element's 0-based index in setup.json")
@@ -297,7 +325,8 @@ if __name__ == '__main__':
     match args.command:
         case 'plan':
             ids = args.ids or list(suite.select(**args.select)['id'])
-            study.plan(args.fitter, ids, args.select)
+            subset = {'batches': args.batches, 'top': args.top, 'replications': args.replications}
+            study.plan(args.fitter, ids, args.select, subset)
         case 'run':
             study.run(args.index, args.stride)
         case 'collect':
