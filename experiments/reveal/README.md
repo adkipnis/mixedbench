@@ -38,6 +38,8 @@ sbatch --array=0-<n - 1> ... experiments/reveal/run.sbatch <dir> [--stride <n>]
 uv run python experiments/reveal/run.py collect <dir>
 ```
 
+`plan --batches <n> --top <level> --replications <n>` plans a subset: the first reveal batches,
+the levels up to a top one and the first replications of each, recorded in the setup.
 `plan` refuses to replace a setup that differs, and `run` refuses code at another commit than the
 setup's. A rerun skips the fits with a record, so the elements `collect` lists go back as they are.
 
@@ -45,7 +47,8 @@ setup's. A rerun skips the fits with a record, so the elements `collect` lists g
 
 In a study's directory:
 
-- **`setup.json`:** the fitter, the commit, the pins, the tasks, and per element its fits and cap.
+- **`setup.json`:** the fitter, the commit, the pins, the tasks, the subset, and per element its
+  fits and cap.
 - **`<id hash>/<regime>-<fold>/<level>-<replication>/run.json`:** a fit's record, written last.
 - **`predictions.parquet`:** beside it, brms's `chain`, `draw` and 4,000 draws per predicted row, named
   by the row's index in the task's table; lme4's `row`, `eta` and `mu`.

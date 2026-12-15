@@ -95,3 +95,20 @@ def test_a_rerun_skips_the_fits_with_a_record(tmp_path):
     pending = Study(tmp_path).list_pending(element)
 
     assert pending == [Fit('reveal', 2, 0, 0), Fit('reveal', 2, 1, 1)]
+
+
+@pytest.mark.parametrize(
+    ('counts', 'top', 'replications', 'expected'),
+    [
+        pytest.param([600], 64, 3, {0: 1, 1: 3, 2: 3, 4: 3, 8: 3, 16: 3, 32: 3, 64: 3}, id='stops at the top level'),
+        pytest.param([3, 1], 64, 3, {0: 1, 1: 3, 2: 3, 4: 1}, id='a batch below the top keeps its last level once'),
+        pytest.param([600], 0, 1, {0: 1}, id='a top of 0 keeps level 0 alone'),
+    ],
+)  # fmt: skip
+def test_a_subset_stops_at_its_top_level_and_keeps_the_first_replications(
+    counts, top, replications, expected
+):
+    fits = list_fits(batches({0: counts}), 'reveal', 0, top, replications)
+
+    assert Counter(fit.level for fit in fits) == expected
+    assert {fit.replication for fit in fits} == set(range(replications))
