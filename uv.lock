@@ -808,7 +808,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "bayesvet", specifier = ">=0.7,<0.8" },
+    { name = "bayesvet" },
     { name = "openpyxl" },
     { name = "pandas" },
     { name = "pyarrow" },
