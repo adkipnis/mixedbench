@@ -25,7 +25,7 @@ dependencies = [
     "pyreadstat",
     "pyarrow",
     "rdata",
-    "bayesvet>=0.1,<0.2",  # a released number moves only in a minor release
+    "bayesvet>=0.7,<0.8",  # a released number moves only in a minor release
 ]
 
 [project.urls]
