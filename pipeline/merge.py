@@ -34,7 +34,7 @@ from pathlib import Path
 
 import pandas as pd
 from mixedbench.contract import with_composites
-from mixedbench.datasets import DataObject, Loader
+from mixedbench.datasets import DataObject, Loader, Source
 from mixedbench.registry.row import (
     COLUMN_LIST_COLUMNS,
     TERM_COLUMNS,
@@ -65,7 +65,7 @@ HERE = Path(__file__).parent
 # An object is in the registry or in the exclusions, never both: the second shard is refused.
 RIVALS = {'registry': 'excluded', 'excluded': 'registry'}
 # the shards about an object registry.csv or excluded.csv holds
-ON_FILED = ('dropped', 'flat_verdicts', 'flat_responses')
+ON_FILED = ('dropped', 'flat_verdicts', 'flat_responses', 'flat_types')
 # A dropped object leaves both files; re-filing it leaves dropped.csv. The later merge wins.
 SUPERSEDES = {
     'registry': ('dropped',),
@@ -74,6 +74,7 @@ SUPERSEDES = {
     'duplicates': (),
     'flat_verdicts': (),
     'flat_responses': (),
+    'flat_types': (),
 }
 # the merges that can change registry.csv, so its duplicate fold and its manifest
 REGISTRY_MERGES = ('registry', 'duplicates', 'dropped')
@@ -151,8 +152,11 @@ class Merger:
         if self.table.name in ON_FILED:
             problems += self.unknown_objects()
         self.refuse(problems)
-        if self.table.name == 'flat_responses':  # every object is filed, so it loads
+        # every object is filed, so it loads
+        if self.table.name == 'flat_responses':
             self.refuse(self.flat_response_problems())
+        if self.table.name == 'flat_types':
+            self.refuse(self.flat_type_problems())
 
     @staticmethod
     def refuse(problems: list[dict]) -> None:
@@ -271,6 +275,48 @@ class Merger:
             else:
                 problems += self.response_problems(line, table, response, response_type, trials)
         return problems
+
+    def flat_type_problems(self) -> list[dict]:
+        """Each object's declared columns, checked on its table, which loads once."""
+        problems = []
+        for (label, name), rows in self.shard.groupby(['source', 'object'], sort=False):
+            source = self.frame.sources[label]
+            table = self.loader.load(source, name)
+            for line, row in rows.iterrows():
+                problems += self.declared_problems(line, row, source, table)
+        return problems
+
+    def declared_problems(
+        self, line: int, row: pd.Series, source: Source, table: pd.DataFrame
+    ) -> list[dict]:
+        """A declared column is a column of the table that holds each of its missing codes and,
+        once they read as missing, shows its type."""
+        column = row['column']
+        if column not in table.columns:
+            return [self.problem(line, 'column', 'not a column of the table')]
+        problems = []
+        values = table[column]
+        codes = tuple(row['missing'].split(';')) if row['missing'] else ()
+        for code in codes:
+            coded = self.loader.load(source, row['object'], missing={column: (code,)})
+            if coded[column].isna().sum() == values.isna().sum():
+                problems.append(self.problem(line, 'missing', f'no value of {column} equals {code}'))  # fmt: skip
+        if codes:
+            values = self.loader.load(source, row['object'], missing={column: codes})[column]
+        complaint = self.type_complaint(row['type'], values.dropna())
+        if complaint is not None:
+            problems.append(self.problem(line, 'type', f'{column} {complaint}'))
+        return problems
+
+    def type_complaint(self, kind: str, values: pd.Series) -> str | None:
+        """What a declared column fails to show of its type; None when it fits. Its codes may
+        leave an ordered scale two levels, so a response's three-level minimum does not apply."""
+        whole = self.is_count(values) if kind == 'count' else self.is_whole(values)
+        if not whole:
+            return 'is not integer-valued'
+        if kind == 'ordered' and values.nunique() > MAX_ORDINAL_LEVELS:
+            return f'has more than {MAX_ORDINAL_LEVELS} levels'
+        return None
 
     def objects_in(self, table: Table) -> set[Key]:
         return set(self.keys_of(self.canonical(table)))
@@ -442,10 +488,14 @@ class Merger:
         return None
 
     @staticmethod
-    def is_count(values: pd.Series) -> bool:
+    def is_whole(values: pd.Series) -> bool:
         if not pd.api.types.is_numeric_dtype(values):
             return False
-        return bool(((values >= 0) & (values == values.round())).all())
+        return bool((values == values.round()).all())
+
+    @classmethod
+    def is_count(cls, values: pd.Series) -> bool:
+        return cls.is_whole(values) and bool((values >= 0).all())
 
     def trials_problems(
         self, line: int, table: pd.DataFrame, response: str, trials: str
