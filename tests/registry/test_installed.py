@@ -12,7 +12,7 @@ import pytest
 import yaml
 from mixedbench import registry
 from mixedbench.registry.installed import Preparations
-from mixedbench.registry.row import COLUMNS, join_id, read_csv
+from mixedbench.registry.row import COLUMNS, Row, join_id, read_csv, split_list
 
 from .conftest import installed_row
 
@@ -86,6 +86,21 @@ def test_the_manifest_names_the_file_of_every_registry_object() -> None:
     manifest = registry.manifest()
     keys = {(sources[label], name) for label, name in zip(rows['source'], rows['object'])}
     assert keys <= set(manifest)
+
+
+def test_a_declared_column_lists_the_missing_codes_its_registry_rows_list() -> None:
+    """types.csv and a registry row's `missing` read the same documentation, so a column the row
+    gives codes carries the same ones in its declaration."""
+    declared = read_csv(registry.path('types.csv'))
+    codes = {(r.source, r.object, r.column): set(split_list(r.missing)) for r in declared.itertuples()}  # fmt: skip
+    disagreeing = []
+    for cells in registry_rows().to_dict('records'):
+        row = Row.parse(cells)
+        for column, listed in row.missing.items():
+            key = (row.source, row.object, column)
+            if key in codes and set(listed) != codes[key]:
+                disagreeing += [key]
+    assert disagreeing == []
 
 
 def test_every_dryad_source_of_the_registry_has_a_mirror() -> None:
