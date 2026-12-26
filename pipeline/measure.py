@@ -7,7 +7,7 @@ one row; the collect writes the measured files and the summary.
 
 pipeline:
 ---------
-registry.csv and each row's loaded table
+registry.csv, types.csv and each row's loaded table
 -> one row's table and what the measured files share  Measurer
 -> a row per grouping factor                         dimensions.measure
 -> a row per covariate column                        columns.measure
@@ -57,18 +57,26 @@ MEASURED = {
 class Measurer:
     """One registry row's table and what the measured files share: the loaded rows, those with a
     response, the covariate columns with their types and each grouping factor's group-level
-    columns."""
+    columns.
 
-    def __init__(self, table: pd.DataFrame, row: Row) -> None:
+    A covariate's type is the contract's, which codes the design, and its measured type, which
+    columns.csv records, a declared count or ordered scale where types.csv declares one."""
+
+    def __init__(
+        self, table: pd.DataFrame, row: Row, declared: pd.DataFrame = columns.UNDECLARED
+    ) -> None:
         self.row = row
         self.grouping_factors = row.grouping_factors
+        taken = {row.response, row.trials, *self.grouping_factors, *row.ignore}
+        self.column_names = [c for c in table.columns if c not in taken]
+        covariates = declared[declared['column'].isin(self.column_names)]
+        table, declared_types = columns.declare(table, covariates)
         self.loaded = table  # the response's missing share counts every loaded row
         measured = table[table[row.response].notna()]  # a PK table's dosing rows carry no response
         self.table = with_composites(measured, self.grouping_factors)
         self.identity = {k: getattr(row, k) for k in IDENTITY}
-        taken = {row.response, row.trials, *self.grouping_factors, *row.ignore}
-        self.column_names = [c for c in table.columns if c not in taken]
         self.column_types = {c: column_kind(self.table[c]) for c in self.column_names}
+        self.measured_types = self.column_types | declared_types
         self.group_level = self.find_group_level()
 
     def find_group_level(self) -> dict[str, list[str]]:
@@ -96,6 +104,7 @@ class Measurement:
         # a record keeps its row's cells, so the collect sees a row that changed since its run
         self.cells = read_csv(root / 'registry.csv').to_dict('records')
         self.rows = [Row.parse(cells) for cells in self.cells]
+        self.declared = read_csv(root / 'types.csv')
 
     def run(self, index: int) -> None:
         """Measures the row at `index` in registry order, replacing an earlier run of it."""
@@ -105,7 +114,8 @@ class Measurement:
         table = self.loader.load(
             self.sources[row.source], row.object, row.types, row.stack, row.missing
         )
-        measurer = Measurer(table, row)
+        own = (self.declared['source'] == row.source) & (self.declared['object'] == row.object)
+        measurer = Measurer(table, row, self.declared[own])
         measured = {}
         for name, (measure, _) in MEASURED.items():
             measured[name] = measure(measurer)
