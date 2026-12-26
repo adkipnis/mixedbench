@@ -277,8 +277,13 @@ the registry. Grilled on 2026-10-24 ([#72](https://github.com/adkipnis/mixedbenc
   documentation into `flat_types.csv`, one row per declared column, `count` or `ordered`. A count
   is a column the documentation describes as a number of events, items or individuals,
   population totals included. A rating scale is a single item on a scale the documentation
-  names, of at most ten levels, ordered by its values. A measurement in whole units, a summed
-  score, a date and an id keep their loaded type.
+  names, of at most ten levels, ordered by its values, and so is an ordered category the
+  documentation names level by level (an education level, a genotype by its allele copies). A
+  measurement in whole units, a summed score, a date and an id keep their loaded type.
+- Decision: a declared column's row lists its missing codes, read as ADR 0003's amendment of
+  2026-11-23 reads a registry row's.
+- Why: a survey's 1-to-5 item that writes 9 for "don't know" would otherwise order the code as
+  its top level.
 - Why: of 60 whole, non-negative columns read by hand, 23 are counts, 22 measurements in whole
   units, 8 ratings or scores and 7 dates or ids, and a minimum of 0 marks 10 of the counts and 7
   of the others, so no rule on the values tells them apart.
