@@ -616,6 +616,62 @@ def test_a_response_the_table_or_its_type_contradicts_is_refused(merger, edit, c
     assert read_rows(merger.registry / 'flat_responses.csv') == []
 
 
+TYPES = {'source': 'cattle', 'object': 'cattle.csv', 'column': 'positives', 'type': 'count', 'missing': '', 'evidence': "the help page: 'positives, the number of positive tests'"}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    'declared',
+    [
+        {},
+        {'column': 'calving', 'type': 'ordered'},
+        {'column': 'calving', 'type': 'ordered', 'missing': '4'},
+    ],
+    ids=['a-count', 'an-ordered-scale', 'an-ordered-scale-with-a-missing-code'],
+)
+def test_a_types_shard_merges_with_its_tier_filled_in(merger, declared):
+    merger.merge(FIXTURES / 'excluded_cattle.csv')
+    declared = TYPES | declared
+    merger.merge(write_shard(merger.registry / 'shards' / 'types_first.csv', [declared]))
+    assert read_rows(merger.registry / 'flat_types.csv') == [declared | {'tier': 'R'}]
+
+
+@pytest.mark.parametrize(
+    'edit, column, problem',
+    [
+        ({'column': ''}, 'column', 'required'),
+        ({'evidence': ''}, 'evidence', 'required'),
+        ({'type': 'rating'}, 'type', 'not allowed'),
+        ({'object': 'cattle.old'}, 'object', 'not in registry.csv or excluded.csv'),
+        ({'column': 'weight'}, 'column', 'not a column of the table'),
+        ({'missing': '99'}, 'missing', 'no value of positives equals 99'),
+        ({'column': 'kg'}, 'type', 'kg is not integer-valued'),
+        ({'column': 'kg', 'type': 'ordered'}, 'type', 'kg is not integer-valued'),
+        ({'column': 'row', 'type': 'ordered'}, 'type', 'row has more than 10 levels'),
+    ],
+    ids=[
+        'no-column',
+        'no-evidence',
+        'a-type-outside-the-vocabulary',
+        'an-object-never-filed',
+        'no-column-of-the-table',
+        'a-code-no-value-equals',
+        'a-count-of-fractions',
+        'an-ordered-scale-of-fractions',
+        'an-ordered-scale-of-eleven-levels-or-more',
+    ],
+)
+def test_a_declared_type_the_table_contradicts_is_refused(merger, edit, column, problem):
+    """A declared column is a column of whole numbers of a filed table once its missing codes
+    read as missing, each code a value it holds. A count is never below 0, and an ordered scale
+    has at most ten levels, though its codes may leave it two, as a response's three-level
+    minimum would not."""
+    merger.merge(FIXTURES / 'excluded_cattle.csv')
+    declared = TYPES | edit
+    problems = refusal(merger, write_shard(merger.registry / 'shards' / 'types_bad.csv', [declared]))  # fmt: skip
+    assert problems[['line', 'column', 'problem']].values.tolist() == [[2, column, problem]]
+    assert not (merger.registry / 'flat_types.csv').exists()
+
+
 def test_a_merge_that_changes_no_registry_row_leaves_the_manifest(merger):
     """An exclusion, a verdict or a response changes no registry row, so its merge skips the
     manifest, which reads every registry object's file."""
