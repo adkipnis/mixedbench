@@ -11,7 +11,17 @@ from pipeline import columns
 from pipeline.columns import COLUMN_STATISTICS
 from pipeline.measure import Measurer
 
-from .conftest import GENERATED, as_ordered, measured_columns, parsed, rounded_floats, tables
+from .conftest import (
+    GENERATED,
+    RATINGS,
+    VISITS,
+    as_ordered,
+    declaration,
+    measured_columns,
+    parsed,
+    rounded_floats,
+    tables,
+)
 
 SHARES = ('outlier_share', 'zero_share', 'min_share', 'max_share', 'unique_share', 'rare_level_share', 'max_abs_rho')  # fmt: skip
 
@@ -52,6 +62,41 @@ def test_ordered_and_missing_values(herds, rows):
     assert (measured['parity']['type'], measured['parity']['K']) == ('ordered', 4)
     assert (measured['weight']['type'], measured['weight']['K']) == ('continuous', '')
     assert measured['weight']['missing_share'] == pytest.approx(1 / 14, abs=1e-4)
+
+
+def test_a_declared_count_takes_a_continuous_columns_statistics_its_zero_code_read_as_0(
+    herds, rows
+):
+    """A count's statistics are the continuous ones, over its values once 88 reads as none: two
+    zeros and three codes put five rows of fourteen at zero."""
+    declared = declaration('visits', 'count', zero='88')
+    counted = measured_columns(herds.assign(visits=VISITS), rows[1], declared).loc['visits']
+    plain = herds.assign(visits=[0 if visits == 88 else visits for visits in VISITS])
+    continuous = measured_columns(plain, rows[1]).loc['visits']
+    assert (counted['type'], counted['K'], counted['zero_share']) == ('count', '', 0.3571)
+    assert counted.drop('type').equals(continuous.drop('type'))
+
+
+def test_a_declared_ordered_scale_measures_as_its_levels_loaded_ordered_its_missing_code_read_as_missing(
+    herds, rows
+):
+    """A rating stored as numbers measures as the same rating loaded as an ordered factor, once
+    its 9 for "don't know" reads as missing: five levels, two rows missing of fourteen."""
+    declared = declaration('rating', 'ordered', missing='9')
+    rated = measured_columns(herds.assign(rating=RATINGS), rows[1], declared).loc['rating']
+    known = pd.Series(RATINGS).where(pd.Series(RATINGS) != 9)
+    loaded = herds.assign(rating=as_ordered(known, [1, 2, 3, 4, 5]))
+    ordered = measured_columns(loaded, rows[1]).loc['rating']
+    assert (rated['type'], rated['K'], rated['missing_share']) == ('ordered', 5, 0.1429)
+    assert rated.equals(ordered)
+
+
+def test_a_declaration_leaves_a_column_its_row_types_as_a_category(herds, rows):
+    """A registry row may type a column of numbers as a category for its model, as BRFSS's first
+    row types its income classes, and its measurement keeps the row's type."""
+    typed = herds.assign(parity=herds['parity'].astype('category'))
+    parity = measured_columns(typed, rows[1], declaration('parity', 'ordered')).loc['parity']
+    assert (parity['type'], parity['K']) == ('categorical', 4)
 
 
 def test_the_missing_share_comes_with_the_shape_and_the_shape_counts_present_values(herds):
