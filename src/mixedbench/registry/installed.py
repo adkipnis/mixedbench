@@ -33,6 +33,7 @@ RegistryFile = Literal[
     'sources.yaml',
     'registry.csv',
     'excluded.csv',
+    'types.csv',
     'dimensions.csv',
     'columns.csv',
     'column_factors.csv',

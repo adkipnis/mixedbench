@@ -58,6 +58,7 @@ packages = ["src/mixedbench"]
 "registry/sources.yaml" = "mixedbench/registry/files/sources.yaml"
 "registry/registry.csv" = "mixedbench/registry/files/registry.csv"
 "registry/excluded.csv" = "mixedbench/registry/files/excluded.csv"
+"registry/types.csv" = "mixedbench/registry/files/types.csv"
 "registry/dimensions.csv" = "mixedbench/registry/files/dimensions.csv"
 "registry/columns.csv" = "mixedbench/registry/files/columns.csv"
 "registry/column_factors.csv" = "mixedbench/registry/files/column_factors.csv"
@@ -80,6 +81,7 @@ only-include = [
     "registry/sources.yaml",
     "registry/registry.csv",
     "registry/excluded.csv",
+    "registry/types.csv",
     "registry/dimensions.csv",
     "registry/columns.csv",
     "registry/column_factors.csv",
