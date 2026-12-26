@@ -2,24 +2,32 @@
 flat files out; a table's measures on hand-made tables."""
 
 from pathlib import Path
-from typing import get_args
 
 import pandas as pd
 import pytest
 import yaml
-from mixedbench.contract import Kind, column_kind
+from mixedbench.contract import column_kind
 from mixedbench.datasets import Loader
 from mixedbench.registry.row import write_csv
-from pipeline import dimensions
-from pipeline.columns import COLUMN_STATISTICS
+from pipeline import columns, dimensions
+from pipeline.columns import COLUMN_STATISTICS, MEASURED_TYPES
 from pipeline.flat import FLAT_COLUMNS, FlatSample, derive_frame, measure_table
 from pipeline.frame import read_frame
 from pipeline.measure import Measurer
-from pipeline.schema import CANDIDATE_COLUMNS, EXCLUDED, FLAT_RESPONSES, FLAT_VERDICTS
+from pipeline.schema import (
+    CANDIDATE_COLUMNS,
+    EXCLUDED,
+    FLAT_RESPONSES,
+    FLAT_TYPES,
+    FLAT_VERDICTS,
+)
 
 from .conftest import (
     FIXTURES,
+    RATINGS,
+    VISITS,
     as_ordered,
+    declaration,
     measured_columns,
     parsed,
     read_rows,
@@ -87,10 +95,13 @@ def test_the_frame_holds_the_read_and_the_prescreened_tables_filed_no_grouping_s
 MODEL_2_COLUMNS = ['region', 'breed', 'feed', 'parity', 'weight', 'sick']
 
 
-def measure_flat(table: pd.DataFrame) -> tuple[dict, list[dict]]:
+def measure_flat(
+    table: pd.DataFrame, declared: pd.DataFrame = columns.UNDECLARED
+) -> tuple[dict, list[dict]]:
     """A table measured as the flat sample measures one without a response."""
+    table, declared_types = columns.declare(table, declared)
     column_types = {c: column_kind(table[c]) for c in table.columns}
-    return measure_table(table, column_types)
+    return measure_table(table, column_types, declared_types)
 
 
 def test_a_flat_columns_statistics_equal_the_registrys_for_the_same_column(herds, rows):
@@ -101,6 +112,21 @@ def test_a_flat_columns_statistics_equal_the_registrys_for_the_same_column(herds
     statistics = ['type', 'K', 'missing_share', *COLUMN_STATISTICS]
     flat_columns = pd.DataFrame(measured).set_index('column').reindex(columns=statistics)
     registry = measured_columns(herds, rows[1])[statistics]
+    pd.testing.assert_frame_equal(flat_columns, registry, check_dtype=False)
+
+
+def test_a_flat_tables_declared_columns_measure_as_the_registrys_same_declarations(herds, rows):
+    """One home per declaration: a count and an ordered scale declared in the cut herds table
+    measure as columns.csv measures them under model 2."""
+    table = herds.assign(visits=VISITS, rating=RATINGS)
+    declared = pd.concat([
+        declaration('visits', 'count', zero='88'),
+        declaration('rating', 'ordered', missing='9'),
+    ])  # fmt: skip
+    _, measured = measure_flat(table[[*MODEL_2_COLUMNS, 'visits', 'rating']], declared)
+    statistics = ['type', 'K', 'missing_share', *COLUMN_STATISTICS]
+    flat_columns = pd.DataFrame(measured).set_index('column').reindex(columns=statistics)
+    registry = measured_columns(table, rows[1], declared)[statistics]
     pd.testing.assert_frame_equal(flat_columns, registry, check_dtype=False)
 
 
@@ -178,10 +204,11 @@ def test_a_flat_table_wider_than_its_complete_rows_keeps_an_infinite_condition_i
     assert measured['condition_all'] == float('inf')
 
 
-def test_flat_csv_counts_every_kind_the_typing_rule_gives():
-    """A kind of `Kind` without its count column in flat.csv would go uncounted."""
-    counts = [c for c in FLAT_COLUMNS if c.removeprefix('n_') in get_args(Kind)]
-    assert counts == [f'n_{kind}' for kind in get_args(Kind)]
+def test_flat_csv_counts_every_measured_type():
+    """A kind the typing rule gives, or a declared count, without its count column in flat.csv
+    would go uncounted."""
+    counts = [c for c in FLAT_COLUMNS if c.removeprefix('n_') in MEASURED_TYPES]
+    assert counts == [f'n_{kind}' for kind in MEASURED_TYPES]
 
 
 # ---------------------------------------------------------------------------------
@@ -358,13 +385,27 @@ def test_the_sample_writes_a_row_per_sample_table_and_a_row_per_its_column(plots
     tables = read_rows(plots.registry / 'flat.csv')
     assert list(tables[0].values()) == [
         'plots', 'plain.csv', 'O', 'read', 'first reading', 'one row per plot', 'none',
-        '3', '2', '2', '0', '0', '0', '0', '2', '1.0',
+        '3', '2', '2', '0', '0', '0', '0', '0', '2', '1.0',
     ]  # fmt: skip
     columns = read_rows(plots.registry / 'flat_columns.csv')
     assert [(c['object'], c['column']) for c in columns] == [
         ('plain.csv', 'dose'), ('plain.csv', 'response'), ('distinct.csv', 'x'),
         ('distinct.csv', 'y'),
     ]  # fmt: skip
+
+
+def test_the_sample_measures_a_column_flat_types_declares_by_its_declared_type(plots):
+    """A declaration in flat_types.csv types its column in flat_columns.csv and counts it in
+    flat.csv: the distinct table's `x`, declared a count."""
+    write_frame(plots, [('plots', 'distinct.csv', 'no repeated column', NO_GROUPING, 'no repeated column')])  # fmt: skip
+    write_responses(plots, [('plots', 'distinct.csv', 'none')])
+    count = {'source': 'plots', 'tier': 'O', 'object': 'distinct.csv', 'column': 'x', 'type': 'count', 'missing': '', 'zero': '', 'evidence': 'its help page'}  # fmt: skip
+    write_csv(pd.DataFrame([count], columns=FLAT_TYPES.columns), plots.registry / 'flat_types.csv')
+    plots.measure()
+    [table] = read_rows(plots.registry / 'flat.csv')
+    assert (table['n_continuous'], table['n_count']) == ('1', '1')
+    columns = read_rows(plots.registry / 'flat_columns.csv')
+    assert [(c['column'], c['type']) for c in columns] == [('x', 'count'), ('y', 'continuous')]
 
 
 GAPPY = 'dose,response\n1.5,\n2.5,0.7\n3.5,0.9\n'  # a row without its response
