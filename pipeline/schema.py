@@ -82,10 +82,20 @@ FLAT_RESPONSES = Table(
 NOT_FLAT = 'NOT FLAT:'
 
 # A flat table's column of whole numbers its documentation declares a count or an ordered scale,
-# with the codes it writes where a value is missing, `;`-separated.
+# with the codes it writes where a value is missing and, for a count, where it is zero,
+# `;`-separated.
 FLAT_TYPES = Table(
     name='flat_types',
-    columns=('source', 'tier', 'object', 'column', 'type', 'missing', 'evidence'),
+    columns=('source', 'tier', 'object', 'column', 'type', 'missing', 'zero', 'evidence'),
+    script_columns=('tier',),
+    key=('source', 'object', 'column'),
+)
+
+# A registry table's column of whole numbers its documentation declares, as FLAT_TYPES declares
+# a flat table's.
+TYPES = Table(
+    name='types',
+    columns=('source', 'tier', 'object', 'column', 'type', 'missing', 'zero', 'evidence'),
     script_columns=('tier',),
     key=('source', 'object', 'column'),
 )
@@ -98,6 +108,7 @@ TABLES = {
     'flat_verdicts': FLAT_VERDICTS,
     'flat_responses': FLAT_RESPONSES,
     'flat_types': FLAT_TYPES,
+    'types': TYPES,
 }
 # a shard `<prefix>_<label>.csv` -> the table it merges into
 SHARDS = {
@@ -108,6 +119,7 @@ SHARDS = {
     'flat': FLAT_VERDICTS,
     'response': FLAT_RESPONSES,
     'types': FLAT_TYPES,
+    'declared': TYPES,
 }
 IDENTITY = (
     'source',
@@ -153,6 +165,7 @@ ALLOWED: dict[str, dict[str, tuple[str, ...]]] = {
     'flat_verdicts': {'verdict': ('flat', 'wide', 'hidden grouping')},
     'flat_responses': {'response_type': get_args(ResponseType)},
     'flat_types': {'type': ('count', 'ordered')},
+    'types': {'type': ('count', 'ordered')},
 }
 
 REQUIRED = {
@@ -166,6 +179,7 @@ REQUIRED = {
     'flat_verdicts': ('source', 'object', 'verdict', 'evidence'),
     'flat_responses': ('source', 'object', 'response', 'evidence'),
     'flat_types': ('source', 'object', 'column', 'type', 'evidence'),
+    'types': ('source', 'object', 'column', 'type', 'evidence'),
 }  # fmt: skip
 MAX_MODELS_PER_OBJECT = 3
 MIN_ORDINAL_LEVELS = 3  # an ordinal response with fewer distinct values is binary
