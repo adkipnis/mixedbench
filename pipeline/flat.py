@@ -31,6 +31,7 @@ from mixedbench.registry.row import read_csv, write_csv
 from pipeline.columns import (
     COLUMN_STATISTICS,
     MEASURED_TYPES,
+    UNDECLARED,
     declare,
     measure_max_abs_rho,
     measure_shape,
@@ -109,23 +110,26 @@ def _refuse_unread(unread: pd.DataFrame, waiting: str) -> None:
 # a flat table: column types -> column statistics -> sizes -> design
 # =====================================================================================
 def measure_table(
-    table: pd.DataFrame, column_types: dict[str, tuple], declared_types: dict[str, tuple]
+    table: pd.DataFrame, declared: pd.DataFrame = UNDECLARED
 ) -> tuple[dict, list[dict]]:
     """A flat table's sizes and design statistics, and each column's statistics by the
-    functions that measure the registry's. `column_types` holds each column's kind and levels as
-    the contract codes it, and `declared_types` a declared column's type and levels."""
-    rho = measure_max_abs_rho(table, column_types)
+    functions that measure the registry's. The design codes each column as the contract codes
+    it, from the values as loaded, and the statistics read a declared column by its declared
+    type and codes."""
+    column_types = {c: column_kind(table[c]) for c in table.columns}
+    recoded, declared_types = declare(table, declared)
+    rho = measure_max_abs_rho(recoded, column_types)
     measured_types = column_types | declared_types
     columns, designed = [], []
     for column, (kind, levels) in measured_types.items():
-        id_column = _is_id_column(table[column], kind, levels)
+        id_column = _is_id_column(recoded[column], kind, levels)
         typed = {
             'column': column,
             'type': kind,
             'K': levels,
             'id_column': 'yes' if id_column else 'no',
         }
-        shape = measure_shape(table[column], kind) | {'max_abs_rho': rho[column]}
+        shape = measure_shape(recoded[column], kind) | {'max_abs_rho': rho[column]}
         columns.append(typed | shape)
         if not id_column:
             designed.append(column)
@@ -215,12 +219,12 @@ class FlatSample:
                 response = row['response']
                 own = (declared['source'] == source) & (declared['object'] == row['object'])
                 covariate = declared['column'] != response
-                table, declared_types = declare(table, declared[own & covariate])
                 covariates = table if response == 'none' else table.drop(columns=response)
-                column_types = {c: column_kind(covariates[c]) for c in covariates.columns}
                 if response != 'none':
-                    responses.append(identity | _measure_response(table, row, column_types))
-                measured, measured_columns = measure_table(covariates, column_types, declared_types)
+                    recoded, _ = declare(table, declared[own & covariate])
+                    column_types = {c: column_kind(covariates[c]) for c in covariates.columns}
+                    responses.append(identity | _measure_response(recoded, row, column_types))
+                measured, measured_columns = measure_table(covariates, declared[own & covariate])
                 how = {'stratum': row['stratum']} | self._find_basis(row) | {'response': response}
                 tables.append(identity | how | measured)
                 for column in measured_columns:

@@ -60,7 +60,9 @@ class Measurer:
     columns.
 
     A covariate's type is the contract's, which codes the design, and its measured type, which
-    columns.csv records, a declared count or ordered scale where types.csv declares one."""
+    columns.csv records, a declared count or ordered scale where types.csv declares one. The
+    design reads the rows as loaded, as the contract builds it, and the statistics read them
+    with the declared codes."""
 
     def __init__(
         self, table: pd.DataFrame, row: Row, declared: pd.DataFrame = columns.UNDECLARED
@@ -69,13 +71,13 @@ class Measurer:
         self.grouping_factors = row.grouping_factors
         taken = {row.response, row.trials, *self.grouping_factors, *row.ignore}
         self.column_names = [c for c in table.columns if c not in taken]
-        covariates = declared[declared['column'].isin(self.column_names)]
-        table, declared_types = columns.declare(table, covariates)
         self.loaded = table  # the response's missing share counts every loaded row
         measured = table[table[row.response].notna()]  # a PK table's dosing rows carry no response
-        self.table = with_composites(measured, self.grouping_factors)
+        self.design = with_composites(measured, self.grouping_factors)
+        covariates = declared[declared['column'].isin(self.column_names)]
+        self.table, declared_types = columns.declare(self.design, covariates)
         self.identity = {k: getattr(row, k) for k in IDENTITY}
-        self.column_types = {c: column_kind(self.table[c]) for c in self.column_names}
+        self.column_types = {c: column_kind(self.design[c]) for c in self.column_names}
         self.measured_types = self.column_types | declared_types
         self.group_level = self.find_group_level()
 

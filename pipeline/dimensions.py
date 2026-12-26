@@ -68,7 +68,7 @@ def measure_condition_indexes(measurer: Measurer) -> dict:
     """The condition index of the documented design and of the design over every column, both
     built by the contract. Blank where the contract refuses the row."""
     try:
-        conditions = {'condition_doc': _measure_condition(measurer.row, measurer.table)}
+        conditions = {'condition_doc': _measure_condition(measurer.row, measurer.design)}
     except Refused:
         return {}
     # the documented covariates first, so the drop keeps the parts of their interactions
@@ -76,7 +76,7 @@ def measure_condition_indexes(measurer: Measurer) -> dict:
     covariates = (*measurer.row.covariates, *others)
     everything = dataclasses.replace(measurer.row, covariates=covariates)
     try:
-        return conditions | {'condition_all': _measure_condition(everything, measurer.table)}
+        return conditions | {'condition_all': _measure_condition(everything, measurer.design)}
     except Refused:  # no complete row
         return conditions
 
