@@ -270,3 +270,30 @@ the registry. Grilled on 2026-10-24 ([#72](https://github.com/adkipnis/mixedbenc
   `rc`, `nc`, `rt` and `nt`, and the occasions' values, which only the documentation states.
 - Decision: a long form passes the merge's duplicate and copy checks as any table does (#168),
   so the copy rules decide an inexact twin of a registry object.
+
+## Amendment 2026-12-26: counts and rating scales declared ([#305](https://github.com/adkipnis/mixedbench/issues/305))
+
+- Decision: a reading declares each flat table's count columns and rating scales from its
+  documentation into `flat_types.csv`, one row per declared column, `count` or `ordered`. A count
+  is a column the documentation describes as a number of events, items or individuals,
+  population totals included. A rating scale is a single item on a scale the documentation
+  names, of at most ten levels, ordered by its values. A measurement in whole units, a summed
+  score, a date and an id keep their loaded type.
+- Why: of 60 whole, non-negative columns read by hand, 23 are counts, 22 measurements in whole
+  units, 8 ratings or scores and 7 dates or ids, and a minimum of 0 marks 10 of the counts and 7
+  of the others, so no rule on the values tells them apart.
+- Decision: `count` is a type of the measurement, not of the contract. ADR 0001's typing rule,
+  the `types` column and every contract hash stay as they are.
+- Why: brms, lme4, TabPFN and GPBoost read a count covariate as a number, and the contract codes
+  it as one slope and z-scores it, so a contract type would change nothing a method sees.
+- Why a measurement in whole units is no count: a count's dispersion, its variance over its
+  mean, is 1 under a Poisson because its unit is one event, while a measurement's moves with its
+  unit.
+- Decision: `flat.csv`, `flat_columns.csv`, `quantiles.yaml` and `SUMMARY.md` keep the loaded
+  types until the registry declares its own columns
+  ([#306](https://github.com/adkipnis/mixedbench/issues/306)), and both samples are then remeasured
+  in one pass.
+- Why: the registry types its counts and its ratings stored as numbers continuous too, so a flat
+  sample typed alone would compare types the registry cannot show.
+- Rejected: the declared types in `flat_columns.csv` now, with the comparison mapping them back
+  to continuous, code the registry's pass would remove again; `count` in the contract's `Kind`.
