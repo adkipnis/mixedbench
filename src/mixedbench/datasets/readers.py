@@ -471,12 +471,17 @@ class _PandasFile:
         ones. A `#` banner above the table is skipped, and what does not parse is no table."""
         # undecodable bytes (a latin-1 degree sign) replaced, a byte-order mark dropped
         options = {'encoding': 'utf-8-sig', 'encoding_errors': 'replace'}
-        banner, header = _PandasFile._read_banner(file)
+        banner, header, first_row = _PandasFile._read_banner(file)
         sep = r'\s+'  # columns aligned with runs of spaces
         if any(mark in header for mark in ',;\t|'):
             # what pandas' python engine sniffs (sep=None), read by the C engine in one pass;
             # pandas decodes utf-8-sig, so its sniffer never sees a byte-order mark
             sep = csv.Sniffer().sniff(header.removeprefix('\ufeff')).delimiter
+            # read.table splits a header on whitespace, so names parted by a space
+            # (`pop/1000 births`) head a body one field wider than the header under its separator
+            fields = len(first_row.split(sep))
+            if len(header.split(sep)) == fields - 1 and len(header.split()) == fields:
+                sep = r'\s+'
         decimal = '.'
         if ';' in header:  # R's write.csv2 writes decimal commas
             decimal = ','
@@ -487,9 +492,9 @@ class _PandasFile:
         return _PandasFile._tidy_text(table, decimal)
 
     @staticmethod
-    def _read_banner(file: Path) -> tuple[int, str]:
-        """Returns the count of lines starting with `#` that open the file, and the header line
-        after them."""
+    def _read_banner(file: Path) -> tuple[int, str, str]:
+        """Returns the count of lines starting with `#` that open the file, the header line
+        after them and the first row."""
         opener = open
         if file.suffix.lower() == '.gz':
             opener = gzip.open
@@ -499,9 +504,9 @@ class _PandasFile:
         with opener(file, 'rt', encoding='utf-8', errors='replace', newline='') as f:
             for line in f:
                 if not line.startswith('#'):
-                    return banner, line
+                    return banner, line, f.readline()
                 banner += 1
-        return banner, ''
+        return banner, '', ''
 
     @staticmethod
     def _tidy_text(table: pd.DataFrame, decimal: str) -> pd.DataFrame:
