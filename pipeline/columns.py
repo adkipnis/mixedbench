@@ -2,6 +2,8 @@
 
 pipeline:
 ---------
+a table and its declared columns
+-> the codes read, each declared column's type                  declare
 a measurer
 -> each column's largest rank correlation                       measure_max_abs_rho
 -> its type, level and membership                               measure_column
@@ -11,11 +13,12 @@ a measurer
 from __future__ import annotations
 
 import itertools
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 
 import numpy as np
 import pandas as pd
-from mixedbench.contract import order_levels
+from mixedbench.contract import Kind, order_levels
+from mixedbench.registry.row import split_list
 from pipeline.schema import IDENTITY
 
 if TYPE_CHECKING:  # only a type: measure.py imports this module
@@ -32,6 +35,32 @@ COLUMN_COLUMNS = (
     *IDENTITY, 'column', 'type', 'K', 'level', 'constant_within', 'missing_share', 'in_model',
     *COLUMN_STATISTICS,
 )  # fmt: skip
+# a column's types in the measured files: the contract's kinds and a declared count
+MEASURED_TYPES = (*get_args(Kind), 'count')
+# a table's rows of types.csv or flat_types.csv where it declares none
+UNDECLARED = pd.DataFrame(columns=['column', 'type', 'missing', 'zero'])
+
+
+# =====================================================================================
+# declared columns: a table's counts and ordered scales its documentation declares
+# =====================================================================================
+def declare(table: pd.DataFrame, declared: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, tuple]]:
+    """The table with each declared column's missing codes read as missing and a count's zero
+    codes as 0, and each declared column's type and levels. A declaration retypes only a column
+    the table holds as numbers, since a registry row may type one as a category for its model."""
+    recoded = table.copy(deep=False)  # the columns are replaced, never written into
+    types = {}
+    for row in declared.itertuples():
+        values = table[row.column]
+        if not pd.api.types.is_numeric_dtype(values):
+            continue
+        missing = [float(code) for code in split_list(row.missing)]
+        zero = [float(code) for code in split_list(row.zero)]
+        values = values.mask(values.isin(missing)).mask(values.isin(zero), 0)
+        recoded[row.column] = values
+        levels = values.nunique() if row.type == 'ordered' else ''
+        types[row.column] = (row.type, levels)
+    return recoded, types
 
 
 # =====================================================================================
@@ -131,7 +160,7 @@ def code_column(values: pd.Series, kind: str) -> pd.Series:
 
 def measure_column(measurer: Measurer, column: str) -> dict:
     values = measurer.table[column]
-    kind, levels = measurer.column_types[column]
+    kind, levels = measurer.measured_types[column]
     constant_within = [g for g in measurer.grouping_factors if column in measurer.group_level[g]]
     return {
         'type': kind,
@@ -143,7 +172,9 @@ def measure_column(measurer: Measurer, column: str) -> dict:
 
 
 def measure_shape(values: pd.Series, kind: str) -> dict:
-    """The missing share, then the statistics the column's kind defines over its present values."""
+    """The missing share, then the statistics the column's kind defines over its present values,
+    a count's the continuous ones."""
+    kind = 'continuous' if kind == 'count' else kind
     shape = {'missing_share': round(float(values.isna().mean()), 4)}
     observed = values.dropna()
     if observed.empty:
@@ -152,7 +183,7 @@ def measure_shape(values: pd.Series, kind: str) -> dict:
     if kind == 'continuous':
         shape |= measure_moments(observed)
     if kind in ('continuous', 'ordered'):
-        shape |= measure_bounds(observed, kind)
+        shape |= measure_bounds(observed)
     if kind != 'continuous':
         counts = observed.value_counts()
         present = counts[counts > 0]  # a categorical may carry unused levels
@@ -173,13 +204,14 @@ def measure_moments(values: pd.Series) -> dict:
     }
 
 
-def measure_bounds(values: pd.Series, kind: str) -> dict:
+def measure_bounds(values: pd.Series) -> dict:
     """The shares at the minimum, the maximum and zero; zero only for numeric values or levels."""
     bounds = {
         'min_share': round(float((values == values.min()).mean()), 4),
         'max_share': round(float((values == values.max()).mean()), 4),
     }
-    loaded = values.cat.categories if kind == 'ordered' else values
+    # a declared ordered scale holds numbers, a loaded one levels
+    loaded = values.cat.categories if isinstance(values.dtype, pd.CategoricalDtype) else values
     if pd.api.types.is_numeric_dtype(loaded):
         bounds['zero_share'] = round(float((values == 0).mean()), 4)
     return bounds
