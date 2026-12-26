@@ -29,6 +29,7 @@ HOME = {
     'dropped': README,
     'flat_verdicts': REGISTRY,  # beside the flat files a verdict decides membership of
     'flat_responses': REGISTRY,  # beside the flat files a response leaves
+    'flat_types': REGISTRY,  # shipped beside the flat files it declares types for
 }
 MEASURED_COLUMNS = {
     'dimensions': DIMENSION_COLUMNS,

@@ -257,6 +257,16 @@ Neither `flat.csv` nor `flat_columns.csv` measures a table's response, as `colum
   and `response_type` and `trials`. The response is the outcome of the table's first documented
   model, never inferred, else `none`. A named response carries its `response_type`, and a
   binomial one its `trials`, as a registry row does; both are blank for `none`.
+- `flat_types.csv`: key `source`, `object`, `column`. Agent columns `source`, `object`,
+  `column`, `type`, `missing` and `evidence`, and the merge adds `tier`. A row per column of
+  whole numbers that its table's documentation declares, by
+  [ADR 0007's amendment](adr/0007-flat-sample.md) of 2026-12-26:
+  - `type`: `count` or `ordered`.
+  - `missing`: the codes the column writes for a missing value, `;`-separated, blank without
+    one.
+  - `evidence`: the documentation's words and where they stand.
+  - `flat.csv` and `flat_columns.csv` keep a declared column's loaded type until
+    [the registry declares its own columns](https://github.com/adkipnis/mixedbench/issues/306).
 - `flat.csv`: key `source`, `object`, with `tier`, a row per sample table in frame order.
   - `stratum`: `read` (filed by a reading agent) or `prescreened` (stopped by the pre-screen at
     `no repeated column`).

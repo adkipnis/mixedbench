@@ -43,6 +43,7 @@ RegistryFile = Literal[
     'flat.csv',
     'flat_columns.csv',
     'flat_response_statistics.csv',
+    'flat_types.csv',
     'quantiles.yaml',
     'SUMMARY.md',
     'manifest.csv',
