@@ -244,6 +244,13 @@ def declaration(column: str, kind: str, missing: str = '', zero: str = '') -> pd
     return pd.DataFrame([{'column': column, 'type': kind, 'missing': missing, 'zero': zero}])
 
 
+# the two columns declared, each with its code
+DECLARED = pd.concat([
+    declaration('visits', 'count', zero='88'),
+    declaration('rating', 'ordered', missing='9'),
+])  # fmt: skip
+
+
 def measured_columns(
     table: pd.DataFrame, cells: dict, declared: pd.DataFrame = columns.UNDECLARED
 ) -> pd.DataFrame:

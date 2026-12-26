@@ -6,10 +6,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 import yaml
-from mixedbench.contract import column_kind
 from mixedbench.datasets import Loader
 from mixedbench.registry.row import write_csv
-from pipeline import columns, dimensions
+from pipeline import dimensions
 from pipeline.columns import COLUMN_STATISTICS, MEASURED_TYPES
 from pipeline.flat import FLAT_COLUMNS, FlatSample, derive_frame, measure_table
 from pipeline.frame import read_frame
@@ -23,11 +22,11 @@ from pipeline.schema import (
 )
 
 from .conftest import (
+    DECLARED,
     FIXTURES,
     RATINGS,
     VISITS,
     as_ordered,
-    declaration,
     measured_columns,
     parsed,
     read_rows,
@@ -95,20 +94,11 @@ def test_the_frame_holds_the_read_and_the_prescreened_tables_filed_no_grouping_s
 MODEL_2_COLUMNS = ['region', 'breed', 'feed', 'parity', 'weight', 'sick']
 
 
-def measure_flat(
-    table: pd.DataFrame, declared: pd.DataFrame = columns.UNDECLARED
-) -> tuple[dict, list[dict]]:
-    """A table measured as the flat sample measures one without a response."""
-    table, declared_types = columns.declare(table, declared)
-    column_types = {c: column_kind(table[c]) for c in table.columns}
-    return measure_table(table, column_types, declared_types)
-
-
 def test_a_flat_columns_statistics_equal_the_registrys_for_the_same_column(herds, rows):
     """One home per statistic: cut to model 2's covariate columns, the herds table is a flat
     table whose every column statistic equals the number columns.csv holds under model 2,
     whose response is observed on every row."""
-    _, measured = measure_flat(herds[MODEL_2_COLUMNS])
+    _, measured = measure_table(herds[MODEL_2_COLUMNS])
     statistics = ['type', 'K', 'missing_share', *COLUMN_STATISTICS]
     flat_columns = pd.DataFrame(measured).set_index('column').reindex(columns=statistics)
     registry = measured_columns(herds, rows[1])[statistics]
@@ -119,14 +109,10 @@ def test_a_flat_tables_declared_columns_measure_as_the_registrys_same_declaratio
     """One home per declaration: a count and an ordered scale declared in the cut herds table
     measure as columns.csv measures them under model 2."""
     table = herds.assign(visits=VISITS, rating=RATINGS)
-    declared = pd.concat([
-        declaration('visits', 'count', zero='88'),
-        declaration('rating', 'ordered', missing='9'),
-    ])  # fmt: skip
-    _, measured = measure_flat(table[[*MODEL_2_COLUMNS, 'visits', 'rating']], declared)
+    _, measured = measure_table(table[[*MODEL_2_COLUMNS, 'visits', 'rating']], DECLARED)
     statistics = ['type', 'K', 'missing_share', *COLUMN_STATISTICS]
     flat_columns = pd.DataFrame(measured).set_index('column').reindex(columns=statistics)
-    registry = measured_columns(table, rows[1], declared)[statistics]
+    registry = measured_columns(table, rows[1], DECLARED)[statistics]
     pd.testing.assert_frame_equal(flat_columns, registry, check_dtype=False)
 
 
@@ -149,10 +135,20 @@ def test_a_flat_tables_design_statistics_equal_the_registrys_over_the_same_colum
     the design centered as the contract centers it and a column the columns before it span
     dropped as the contract drops it, so the cut table gives model 2's."""
     table = herds.assign(**extra)
-    measured, _ = measure_flat(table[[*MODEL_2_COLUMNS, *extra]])
+    measured, _ = measure_table(table[[*MODEL_2_COLUMNS, *extra]])
     dimension = dimensions.measure(Measurer(table, parsed(rows[1])))[0]
     assert measured['d_all'] == dimension['d_all']
     assert measured['condition_all'] == dimension['condition_all']
+
+
+def test_a_flat_tables_design_reads_its_declared_columns_codes_as_the_contract_does(herds):
+    """As dimensions.csv does, d_all and condition_all code a count's 88 for none and a rating's
+    9 for "don't know" as the numbers they are loaded as."""
+    table = herds[MODEL_2_COLUMNS].assign(visits=VISITS, rating=RATINGS)
+    measured, _ = measure_table(table, DECLARED)
+    undeclared, _ = measure_table(table)
+    assert measured['d_all'] == undeclared['d_all']
+    assert measured['condition_all'] == undeclared['condition_all']
 
 
 def test_an_all_distinct_label_column_is_measured_but_left_out_of_the_design(herds):
@@ -162,8 +158,8 @@ def test_an_all_distinct_label_column_is_measured_but_left_out_of_the_design(her
     cut = herds[MODEL_2_COLUMNS]
     names = [f'cow {i}' for i in range(len(cut))]
     names[0] = None
-    measured, columns = measure_flat(cut.assign(name=names))
-    alone, _ = measure_flat(cut)
+    measured, columns = measure_table(cut.assign(name=names))
+    alone, _ = measure_table(cut)
     assert [c['column'] for c in columns] == [*MODEL_2_COLUMNS, 'name']
     assert [c['id_column'] for c in columns] == ['no'] * len(MODEL_2_COLUMNS) + ['yes']
     assert (measured['n_id_columns'], alone['n_id_columns']) == (1, 0)
@@ -179,7 +175,7 @@ def test_a_flat_tables_sizes_count_every_row_and_every_column_by_its_type(herds)
         name=[f'cow {i}' for i in range(len(herds))],
     )
     table.loc[0, 'weight'] = float('nan')
-    measured, _ = measure_flat(table)
+    measured, _ = measure_table(table)
     sizes = ['n_obs', 'n_columns', 'n_continuous', 'n_binary', 'n_categorical', 'n_ordered']
     assert [measured[s] for s in sizes] == [14, 7, 1, 1, 4, 1]
 
@@ -187,7 +183,7 @@ def test_a_flat_tables_sizes_count_every_row_and_every_column_by_its_type(herds)
 def test_a_flat_table_without_a_complete_row_has_no_condition_index(herds):
     """A column missing on every row leaves no row complete in every designed column."""
     empty = pd.Categorical([None] * len(herds), categories=['low', 'high'], ordered=True)
-    measured, _ = measure_flat(herds[MODEL_2_COLUMNS].assign(empty=empty))
+    measured, _ = measure_table(herds[MODEL_2_COLUMNS].assign(empty=empty))
     assert 'condition_all' not in measured
 
 
@@ -200,7 +196,7 @@ def test_a_flat_table_wider_than_its_complete_rows_keeps_an_infinite_condition_i
         'b': [5.0, 3.1, 2.2, None],
         'c': [7.7, 1.4, 0.2, 3.3],
     })  # fmt: skip
-    measured, _ = measure_flat(table)
+    measured, _ = measure_table(table)
     assert measured['condition_all'] == float('inf')
 
 

@@ -10,7 +10,7 @@ from pipeline import dimensions
 from pipeline.dimensions import DIMENSION_COLUMNS, fit_alpha
 from pipeline.measure import Measurer
 
-from .conftest import GENERATED, parsed, tables
+from .conftest import DECLARED, GENERATED, RATINGS, VISITS, parsed, tables
 
 
 def measured_dimensions(table: pd.DataFrame, cells: dict) -> pd.DataFrame:
@@ -160,6 +160,16 @@ def test_a_design_wider_than_its_rows_keeps_an_infinite_condition_index(herds, r
     dimension = dimensions.measure(Measurer(firsts, parsed(rows[1])))[0]
     assert dimension['condition_all'] == np.inf
     assert dimension['condition_doc'] < np.inf
+
+
+def test_the_designs_read_a_declared_columns_codes_as_the_contract_does(herds, rows):
+    """A declaration is the measurement's alone, so a count's 88 for none and a rating's 9 for
+    "don't know" stay the numbers they are loaded as in both designs, as the contract builds
+    them."""
+    table = herds.assign(visits=VISITS, rating=RATINGS)
+    declared = dimensions.measure(Measurer(table, parsed(rows[1]), DECLARED))
+    undeclared = dimensions.measure(Measurer(table, parsed(rows[1])))
+    pd.testing.assert_frame_equal(pd.DataFrame(declared), pd.DataFrame(undeclared))
 
 
 @pytest.mark.parametrize(
