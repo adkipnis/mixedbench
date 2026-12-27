@@ -577,7 +577,6 @@
 "github_sigrist2023","data/news.csv.gz","data/news.csv.gz","9761cb1d67d165ab88a6190d86e99030485c335592cd2ac1e9ded7298acdc264","12048658"
 "github_sigrist2023","data/spotify.csv.gz","data/spotify.csv.gz","132406185bfdf456f3ec9685fceb05a6a6c87b16eb4469b40a2f0dca4c9d6aa2","3189216"
 "github_gpboost","gdp_european_regions.csv","gdp_european_regions.csv","9031acf33fbb06ed6318e3bad3db39df33386a28591f3d7006115e84d21ee4cd","46404"
-"grouplens_ml_25m","ratings.csv","ratings.csv","9c85525758597dca76e8d98cebb9c13e018c2317b09a0878b6d383179526e385","678260987"
 "AER","USAirlines","data/USAirlines.rda","f356b20257eade8fad1e44ecd3acb9bf07d004ca6ca216ff1970f933a76ee7f0","2753"
 "plm","Cigar","data/Cigar.rda","4150d21012762a8b0b366f9152bcfc26aa63dc75849c60ba0b59b5b36e8beac1","20544"
 "plm","Crime","data/Crime.rda","349f042bc118148f3ac861164d6ecd342ae5c898773fd72de5d96575c4ffcddb","122427"

@@ -1,1 +1,2 @@
 "source","tier","object","reason"
+"grouplens_ml_25m","O","ratings.csv","weight: 25,000,095 rows behind a 262 MB download that its license forbids redistributing, and its reference ended at the cap (#313)"
