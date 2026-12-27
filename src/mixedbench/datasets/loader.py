@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import quote, urlparse
 
+import certifi
 import numpy as np
 import pandas as pd
 from mixedbench.datasets import readers
@@ -47,8 +48,9 @@ R_SOURCES = 'https://cloud.r-project.org/src/base'
 ARCHIVES = ('.zip', '.tar.gz')
 TRIES = 5  # of a download that a burst limit, a server error, a stall or other bytes failed
 WAIT = 10  # seconds between tries, unless the server names its own
-# intermediate certificates a server leaves out of its chain
-TLS = ssl.create_default_context()
+# Mozilla's roots (certifi's) on every operating system,
+# and the intermediate certificates a server leaves out of its chain
+TLS = ssl.create_default_context(cafile=certifi.where())
 TLS.load_verify_locations(Path(__file__).parent / 'intermediates.pem')
 
 
