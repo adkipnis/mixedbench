@@ -13,7 +13,48 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))  # run.py is a script, not a package module
 
-from run import RESPONSE_STATISTICS, STATISTICS, _test_mann_whitney, compare_samples
+from run import (
+    COLUMN_STATISTICS,
+    RESPONSE_STATISTICS,
+    STATISTICS,
+    _test_mann_whitney,
+    compare_samples,
+    summarize_tables,
+)
+
+TABLE = {'source': 's', 'object': 't'}
+
+
+def summarize_one_table(**columns: list) -> pd.Series:
+    """Summarizes one table of the given columns, each with every column statistic zero."""
+    tables = pd.DataFrame([TABLE | {'tier': 'R', 'n_obs': 10, 'condition_all': 1.0}])
+    statistics = {statistic: 0.0 for statistic in COLUMN_STATISTICS}
+    described = pd.DataFrame(TABLE | statistics | columns)
+    return summarize_tables(tables, described).iloc[0]
+
+
+def test_a_declared_ordered_column_counts_one_design_column():
+    """A declared ordered column holds numbers, which the contract codes as one slope.
+    An ordered factor counts K − 1 like a categorical column, as does a declared column the
+    row types as categorical."""
+    table = summarize_one_table(
+        type=['ordered', 'ordered', 'categorical', 'categorical', 'continuous'],
+        K=[5.0, 4.0, 3.0, 6.0, math.nan],
+        declared=[True, False, False, True, False],
+    )
+    assert table['d_all'] == 12  # 1 + 3 + 2 + 5 + 1
+
+
+def test_a_count_column_has_its_own_share_and_test():
+    """A declared count is a type of its own beside the continuous columns, and every statistic
+    the summary writes is one the tests compare."""
+    table = summarize_one_table(
+        type=['count', 'continuous', 'continuous', 'binary'],
+        K=[math.nan, math.nan, math.nan, 2.0],
+        declared=[True, False, False, False],
+    )
+    assert (table['count_share'], table['continuous_share']) == (0.25, 0.5)
+    assert set(table.index) - {*TABLE, 'tier'} <= set(STATISTICS)
 
 
 @pytest.mark.parametrize(
