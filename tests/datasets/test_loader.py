@@ -559,6 +559,10 @@ def _http_error(code: int) -> urllib.error.HTTPError:
             [urllib.error.URLError(TimeoutError('timed out'))], id='ucla_stalls_before_its_answer'
         ),
         pytest.param(
+            [ConnectionResetError(10054, 'An existing connection was forcibly closed')],
+            id='a_host_resets_the_connection_before_its_answer',
+        ),
+        pytest.param(
             [_http_error(522)] * 4, id='cloudflare_answers_522_while_stata_press_times_out'
         ),
     ],
