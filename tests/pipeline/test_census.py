@@ -41,10 +41,11 @@ def test_every_exclusion_names_a_census_object():
 
 def test_every_census_object_a_reader_should_see_is_filed():
     """An object a source's cap left out is never read; every other one is a registry row, an
-    exclusion, or a confirmed duplicate of either."""
+    exclusion, a drop, or a confirmed duplicate of a row or an exclusion."""
     candidates = read_csv(ROOT / 'registry' / 'candidates.csv')
     read = keys(candidates[candidates['capped'] != 'yes'])
     filed = registry_members(read_csv(ROOT / 'registry' / 'registry.csv'))
     filed |= keys(read_csv(ROOT / 'registry' / 'excluded.csv'))
+    filed |= keys(read_csv(ROOT / 'registry' / 'dropped.csv'))
     filed |= same_members(read_csv(ROOT / 'registry' / 'duplicates.csv'))
     assert sorted(read - filed) == []
