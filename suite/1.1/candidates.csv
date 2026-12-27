@@ -525,7 +525,6 @@
 "github_sigrist2023/data/imdb.csv.gz/1","35cf1fd67339526aa2006a64636ad3185d3094365a737dd404eb1052b50580f3","high","0.0","","88360","160","director_id;type_id","crossed","38190;1712","1;1","1;1","157;9937"
 "github_sigrist2023/data/news.csv.gz/1","9c553a95449080d4fbb7b693c63cb894d2ca5195c4f2f24c678325198839f7e2","high","0.0","","81634","176","title_id;source_id","crossed","72663;5475","1;1","1;1","26;1508"
 "github_sigrist2023/data/spotify.csv.gz/1","7136e6eeaaf1d5aaef90baa1eaa21feb9e569ed03f9b4887cb152f9aaa4a857a","high","0.0","","28356","15","artist_id;album_id;playlist_id;subgenre_id","mixed","10693;22545;2360;553","1;1;1;1","1;1;1;1","130;42;100;1478"
-"grouplens_ml_25m/ratings.csv/1","6358f9126f132b62f2fab5d0c4bc71dc4beb97b69a5826551189e03864faf591","high","0.0","","25000095","1","userId;movieId","crossed","162541;59047","1;1","20;1","32202;81491"
 "AER/USAirlines/1","13d0130206dacfd87ddd943c3a2347dbf977c9183c85200b419c4915e11a60ca","high","0.0","","90","4","firm","single","6","1","15","15"
 "AER/USAirlines/2","b6735a80229dfa7ff4cd34d0975704c96439aa777d3583f0468e80a7df3e0043","high","0.0","","90","4","firm;year","crossed","6;15","1;1","15;6","15;6"
 "plm/Cigar/1","515d7114030318de3f5345cd611739308005bb4edb467a5278f981887fec9d5a","high","0.0","","1380","3","state;year","crossed","46;30","1;1","30;46","30;46"
