@@ -556,6 +556,9 @@ def _http_error(code: int) -> urllib.error.HTTPError:
         pytest.param([_http_error(403)], id='osf_answers_a_burst_with_403'),
         pytest.param([TimeoutError('The read operation timed out')], id='osf_stalls_a_read'),
         pytest.param(
+            [urllib.error.URLError(TimeoutError('timed out'))], id='ucla_stalls_before_its_answer'
+        ),
+        pytest.param(
             [_http_error(522)] * 4, id='cloudflare_answers_522_while_stata_press_times_out'
         ),
     ],
