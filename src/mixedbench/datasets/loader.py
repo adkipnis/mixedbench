@@ -46,7 +46,7 @@ from mixedbench.datasets import readers
 CRAN = 'https://cloud.r-project.org/src/contrib'
 R_SOURCES = 'https://cloud.r-project.org/src/base'
 ARCHIVES = ('.zip', '.tar.gz')
-TRIES = 5  # of a download that a burst limit, a server error, a stall or other bytes failed
+TRIES = 5  # of a download that a burst limit, server error, stall, reset or other bytes failed
 WAIT = 10  # seconds between tries, unless the server names its own
 # Mozilla's roots (certifi's) on every operating system,
 # and the intermediate certificates a server leaves out of its chain
@@ -56,7 +56,7 @@ TLS.load_verify_locations(Path(__file__).parent / 'intermediates.pem')
 
 def fetch(url: str) -> bytes | None:
     """Returns the URL's bytes, or None where the server has no such file.
-    A burst limit, a server error or a stall is tried again, up to TRIES times."""
+    A burst limit, a server error, a stall or a reset is tried again, up to TRIES times."""
     req = urllib.request.Request(url, headers={'User-Agent': 'mixedbench'})
     for attempt in range(TRIES):
         last = attempt == TRIES - 1
@@ -72,11 +72,12 @@ def fetch(url: str) -> bytes | None:
             if not passing or last:
                 raise
             time.sleep(int(e.headers.get('Retry-After', WAIT)))
-        except (TimeoutError, urllib.error.URLError) as e:
-            # OSF stalls a read in a burst, UCLA's host its answer,
-            # which urlopen wraps in a URLError
-            stalled = isinstance(e, TimeoutError) or isinstance(e.reason, TimeoutError)
-            if not stalled or last:
+        except (TimeoutError, ConnectionResetError, urllib.error.URLError) as e:
+            # OSF stalls a read in a burst, UCLA's host its answer (which urlopen wraps in a
+            # URLError), and a host may reset the connection before its answer
+            cause = e.reason if isinstance(e, urllib.error.URLError) else e
+            passing = isinstance(cause, (TimeoutError, ConnectionResetError))
+            if not passing or last:
                 raise
             time.sleep(WAIT)
 
