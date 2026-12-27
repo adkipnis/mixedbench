@@ -823,7 +823,7 @@ requires-dist = [
     { name = "openpyxl" },
     { name = "pandas" },
     { name = "pyarrow" },
-    { name = "pyreadr", specifier = ">=0.5.7,<0.6" },
+    { name = "pyreadr", specifier = ">=0.5.9,<0.6" },
     { name = "pyreadstat" },
     { name = "pyyaml" },
     { name = "rdata" },
