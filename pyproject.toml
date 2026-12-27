@@ -26,6 +26,7 @@ dependencies = [
     "pyarrow",
     "rdata",
     "bayesvet",
+    "certifi",
 ]
 
 [project.urls]

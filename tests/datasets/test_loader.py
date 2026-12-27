@@ -596,3 +596,12 @@ def test_a_server_that_sends_the_wrong_intermediate_certificate_is_verified():
     package ships it and the download is verified on every operating system."""
     fev1 = registry.sources()['fitzmaurice_fev1']
     assert sha(fetch(fev1.name)) == fev1.pin
+
+
+@pytest.mark.network
+def test_a_server_whose_root_macos_lacks_is_verified():
+    """UCLA's host, where alda's URL redirects, chains to SSL.com's 2022 root, which macOS's
+    /etc/ssl/cert.pem lacks; the loader checks against certifi's roots, so the download is
+    verified on every operating system (#315)."""
+    alda = registry.sources()['alda']
+    assert sha(fetch(alda.name)) == alda.pin
