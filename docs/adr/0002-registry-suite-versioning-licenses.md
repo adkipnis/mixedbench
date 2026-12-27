@@ -174,3 +174,13 @@ correction a benchmark change.
 - Decision: `requires-python = ">=3.12"` from release 1.0.18, and CI tests 3.12 and 3.14.
 - Why: mixedbench depends on BayesVet for the posterior track's metrics, and BayesVet's
   arviz-stats needs 3.12.
+
+## Amendment 2026-12-27: Python 3.15 (#318)
+
+- Decision: development runs on 3.15, and CI tests 3.12 and 3.15, with the network tests and the
+  weekly fetch on 3.15. The floor stays at 3.12.
+- Why: CI tests the oldest and the newest Python the package supports, and 3.15 is the newest.
+- Decision: the lock moves pyarrow, pyreadr, pyreadstat and pyyaml to their first versions with
+  wheels for 3.15, and no other package.
+- Why: the versions locked before had no wheel for 3.15, and pyarrow 25.0.1 fails to build from
+  source.
