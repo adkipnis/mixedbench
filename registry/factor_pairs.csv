@@ -290,7 +290,6 @@
 "github_sigrist2023","data/spotify.csv.gz","1","O","album_id","playlist_id","crossed","","0.9995"
 "github_sigrist2023","data/spotify.csv.gz","1","O","album_id","subgenre_id","crossed","","0.9981"
 "github_sigrist2023","data/spotify.csv.gz","1","O","playlist_id","subgenre_id","nested","subgenre_id",""
-"grouplens_ml_25m","ratings.csv","1","O","userId","movieId","crossed","","0.9974"
 "AER","USAirlines","2","R","firm","year","crossed","","0.0"
 "plm","Cigar","1","R","state","year","crossed","","0.0"
 "plm","Grunfeld","2","R","firm","year","crossed","","0.0"

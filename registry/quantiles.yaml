@@ -1,16 +1,16 @@
-n_rows: 1253
-n_objects: 1088
-n_factor_rows: 1620
+n_rows: 1252
+n_objects: 1087
+n_factor_rows: 1618
 axes:
   n_groups:
     pooled:
-      n: 1620
+      n: 1618
       min: 2
       p5: 4
       p10: 6
       p50: 45
-      p90: 554
-      p95: 2025
+      p90: 553
+      p95: 1967
       max: 241600
     tiers:
       R:
@@ -50,26 +50,26 @@ axes:
         p95: 534
         max: 13319
       O:
-        n: 198
+        n: 196
         min: 2
         p5: 9
         p10: 12
         p50: 69
-        p90: 26074
-        p95: 39393
+        p90: 23351
+        p95: 31930
         max: 241600
     without_agridat:
-      n: 1566
+      n: 1564
       min: 2
       p5: 5
       p10: 6
       p50: 47
-      p90: 581
-      p95: 2197
+      p90: 569
+      p95: 2025
       max: 241600
   group_size_min:
     pooled:
-      n: 1620
+      n: 1618
       min: 1
       p5: 1
       p10: 1
@@ -115,7 +115,7 @@ axes:
         p95: 697
         max: 8162
       O:
-        n: 198
+        n: 196
         min: 1
         p5: 1
         p10: 1
@@ -124,7 +124,7 @@ axes:
         p95: 1734
         max: 23814
     without_agridat:
-      n: 1566
+      n: 1564
       min: 1
       p5: 1
       p10: 1
@@ -134,7 +134,7 @@ axes:
       max: 44194
   group_size_p10:
     pooled:
-      n: 1620
+      n: 1618
       min: 1
       p5: 1
       p10: 1
@@ -180,16 +180,16 @@ axes:
         p95: 840
         max: 8162
       O:
-        n: 198
+        n: 196
         min: 1
         p5: 1
         p10: 1
-        p50: 24
+        p50: 25
         p90: 1026
         p95: 5119
         max: 24620
     without_agridat:
-      n: 1566
+      n: 1564
       min: 1
       p5: 1
       p10: 1
@@ -199,7 +199,7 @@ axes:
       max: 44194
   group_size_p50:
     pooled:
-      n: 1620
+      n: 1618
       min: 1
       p5: 2
       p10: 2
@@ -245,7 +245,7 @@ axes:
         p95: 1128
         max: 8511
       O:
-        n: 198
+        n: 196
         min: 1
         p5: 1
         p10: 2
@@ -254,7 +254,7 @@ axes:
         p95: 12644
         max: 26562
     without_agridat:
-      n: 1566
+      n: 1564
       min: 1
       p5: 2
       p10: 2
@@ -264,12 +264,12 @@ axes:
       max: 58594
   group_size_p90:
     pooled:
-      n: 1620
+      n: 1618
       min: 1
       p5: 2
       p10: 2
       p50: 12
-      p90: 336
+      p90: 326
       p95: 900
       max: 71619
     tiers:
@@ -310,32 +310,32 @@ axes:
         p95: 1662
         max: 8639
       O:
-        n: 198
+        n: 196
         min: 1
         p5: 3
         p10: 6
-        p50: 64
+        p50: 60
         p90: 2853
         p95: 18180
         max: 35361
     without_agridat:
-      n: 1566
+      n: 1564
       min: 1
       p5: 2
       p10: 2
       p50: 12
-      p90: 350
+      p90: 345
       p95: 921
       max: 71619
   group_size_max:
     pooled:
-      n: 1620
+      n: 1618
       min: 2
       p5: 2
       p10: 2
       p50: 16
-      p90: 535
-      p95: 1517
+      p90: 528
+      p95: 1488
       max: 618486
     tiers:
       R:
@@ -375,31 +375,31 @@ axes:
         p95: 1797
         max: 8639
       O:
-        n: 198
+        n: 196
         min: 2
         p5: 6
         p10: 14
-        p50: 192
-        p90: 18180
-        p95: 28549
+        p50: 180
+        p90: 13272
+        p95: 27099
         max: 618486
     without_agridat:
-      n: 1566
+      n: 1564
       min: 2
       p5: 2
       p10: 2
       p50: 16
-      p90: 554
-      p95: 1536
+      p90: 544
+      p95: 1517
       max: 618486
   singleton_share:
     pooled:
-      n: 1620
+      n: 1618
       min: 0
       p5: 0
       p10: 0
       p50: 0
-      p90: 0.1569
+      p90: 0.1538
       p95: 0.4171
       max: 0.9964
     tiers:
@@ -440,7 +440,7 @@ axes:
         p95: 0.1957
         max: 0.7481
       O:
-        n: 198
+        n: 196
         min: 0
         p5: 0
         p10: 0
@@ -449,23 +449,23 @@ axes:
         p95: 0.6326
         max: 0.9263
     without_agridat:
-      n: 1566
+      n: 1564
       min: 0
       p5: 0
       p10: 0
       p50: 0
-      p90: 0.1569
+      p90: 0.1538
       p95: 0.4082
       max: 0.9263
   cv:
     pooled:
-      n: 1620
+      n: 1618
       min: 0
       p5: 0
       p10: 0
-      p50: 0.0988
-      p90: 0.8933
-      p95: 1.2916
+      p50: 0.0943
+      p90: 0.8761
+      p95: 1.2827
       max: 9.2873
     tiers:
       R:
@@ -505,30 +505,30 @@ axes:
         p95: 0.8954
         max: 1.7829
       O:
-        n: 198
+        n: 196
         min: 0
         p5: 0
         p10: 0
-        p50: 0.2975
-        p90: 2.2431
-        p95: 4.2655
+        p50: 0.2927
+        p90: 2.2424
+        p95: 4.2624
         max: 9.2873
     without_agridat:
-      n: 1566
+      n: 1564
       min: 0
       p5: 0
       p10: 0
       p50: 0.1131
-      p90: 0.8939
-      p95: 1.3311
+      p90: 0.8761
+      p95: 1.2883
       max: 9.2873
   alpha:
     pooled:
-      n: 1620
+      n: 1618
       min: 0.0114
-      p5: 0.4942
+      p5: 0.5294
       p10: 1.1846
-      p50: 106.0376
+      p50: 108
       p90: .inf
       p95: .inf
       max: .inf
@@ -570,33 +570,33 @@ axes:
         p95: .inf
         max: .inf
       O:
-        n: 198
+        n: 196
         min: 0.0114
-        p5: 0.0531
-        p10: 0.1947
-        p50: 11.5864
+        p5: 0.0537
+        p10: 0.1948
+        p50: 12.6059
         p90: .inf
         p95: .inf
         max: .inf
     without_agridat:
-      n: 1566
+      n: 1564
       min: 0.0114
-      p5: 0.4936
-      p10: 1.1832
-      p50: 72.2517
+      p5: 0.5263
+      p10: 1.1846
+      p50: 74.7559
       p90: .inf
       p95: .inf
       max: .inf
   n_obs:
     pooled:
-      n: 1253
+      n: 1252
       min: 8
       p5: 30
       p10: 42
       p50: 600
-      p90: 15524
-      p95: 47396
-      max: 25000095
+      p90: 15362
+      p95: 46861
+      max: 10655280
     tiers:
       R:
         n: 637
@@ -635,23 +635,23 @@ axes:
         p95: 34350
         max: 210658
       O:
-        n: 138
+        n: 137
         min: 52
         p5: 382
         p10: 492
-        p50: 12996
-        p90: 949137
-        p95: 1330816
-        max: 25000095
+        p50: 12960
+        p90: 844392
+        p95: 1228686
+        max: 10655280
     without_agridat:
-      n: 1223
+      n: 1222
       min: 8
       p5: 29
       p10: 42
       p50: 610
-      p90: 16151
-      p95: 48058
-      max: 25000095
+      p90: 15834
+      p95: 47396
+      max: 10655280
     flat:
       n: 1111
       min: 3
@@ -663,7 +663,7 @@ axes:
       max: 1853035
   n_grouping_factors:
     pooled:
-      n: 1253
+      n: 1252
       min: 1
       p5: 1
       p10: 1
@@ -709,7 +709,7 @@ axes:
         p95: 3
         max: 4
       O:
-        n: 138
+        n: 137
         min: 1
         p5: 1
         p10: 1
@@ -718,7 +718,7 @@ axes:
         p95: 3
         max: 4
     without_agridat:
-      n: 1223
+      n: 1222
       min: 1
       p5: 1
       p10: 1
@@ -728,7 +728,7 @@ axes:
       max: 5
   d_doc:
     pooled:
-      n: 1253
+      n: 1252
       min: 0
       p5: 0
       p10: 1
@@ -774,7 +774,7 @@ axes:
         p95: 36
         max: 270
       O:
-        n: 138
+        n: 137
         min: 0
         p5: 0
         p10: 1
@@ -783,7 +783,7 @@ axes:
         p95: 169
         max: 22045
     without_agridat:
-      n: 1223
+      n: 1222
       min: 0
       p5: 0
       p10: 1
@@ -793,7 +793,7 @@ axes:
       max: 22045
   d_all:
     pooled:
-      n: 1253
+      n: 1252
       min: 0
       p5: 1
       p10: 1
@@ -839,16 +839,16 @@ axes:
         p95: 722
         max: 4580
       O:
-        n: 138
+        n: 137
         min: 0
-        p5: 1
+        p5: 2
         p10: 3
         p50: 10
         p90: 5227
         p95: 23670
         max: 382085
     without_agridat:
-      n: 1223
+      n: 1222
       min: 0
       p5: 1
       p10: 1
@@ -1932,7 +1932,7 @@ axes:
       max: 235.3189
   empty_cell_share:
     pooled:
-      n: 261
+      n: 260
       min: 0
       p5: 0
       p10: 0
@@ -1978,26 +1978,26 @@ axes:
         p95: 0.9283
         max: 0.9907
       O:
-        n: 62
+        n: 61
         min: 0
         p5: 0
         p10: 0
-        p50: 0.8572
+        p50: 0.8005
         p90: 0.9981
         p95: 0.9992
         max: 0.9999
     without_agridat:
-      n: 247
+      n: 246
       min: 0
       p5: 0
       p10: 0
       p50: 0.1441
-      p90: 0.9894
-      p95: 0.9973
+      p90: 0.988
+      p95: 0.9967
       max: 0.9999
   condition_doc:
     pooled:
-      n: 1182
+      n: 1181
       min: 1
       p5: 1
       p10: 1
@@ -2043,7 +2043,7 @@ axes:
         p95: 22.6805
         max: 480.7032
       O:
-        n: 124
+        n: 123
         min: 1
         p5: 1
         p10: 1
@@ -2052,7 +2052,7 @@ axes:
         p95: 2614.155
         max: .inf
     without_agridat:
-      n: 1152
+      n: 1151
       min: 1
       p5: 1
       p10: 1
@@ -2062,10 +2062,10 @@ axes:
       max: .inf
   condition_all:
     pooled:
-      n: 1149
+      n: 1148
       min: 1
       p5: 1
-      p10: 1.0123
+      p10: 1.0456
       p50: 5.1655
       p90: 37.9484
       p95: 215.2496
@@ -2108,20 +2108,20 @@ axes:
         p95: 614.9926
         max: 41860.2954
       O:
-        n: 115
+        n: 114
         min: 1
-        p5: 1.7802
+        p5: 1.785
         p10: 2.4142
-        p50: 6.9879
+        p50: 7.1704
         p90: 466.0418
         p95: 343951.9366
         max: .inf
     without_agridat:
-      n: 1119
+      n: 1118
       min: 1
       p5: 1
-      p10: 1.0558
-      p50: 5.0952
+      p10: 1.0596
+      p50: 5.1141
       p90: 37.9484
       p95: 252.0727
       max: .inf
@@ -2851,7 +2851,7 @@ axes:
       max: 1
   response_K:
     pooled:
-      n: 307
+      n: 306
       min: 2
       p5: 2
       p10: 2
@@ -2897,16 +2897,16 @@ axes:
         p95: 7
         max: 7
       O:
-        n: 63
+        n: 62
         min: 2
         p5: 2
         p10: 2
         p50: 3
-        p90: 9
+        p90: 6
         p95: 11
         max: 12
     without_agridat:
-      n: 305
+      n: 304
       min: 2
       p5: 2
       p10: 2
@@ -3147,7 +3147,7 @@ axes:
       max: 0.0435
   response_zero_share:
     pooled:
-      n: 1036
+      n: 1035
       min: 0
       p5: 0
       p10: 0
@@ -3193,7 +3193,7 @@ axes:
         p95: 0.5924
         max: 0.8662
       O:
-        n: 97
+        n: 96
         min: 0
         p5: 0
         p10: 0
@@ -3202,7 +3202,7 @@ axes:
         p95: 0.1059
         max: 0.5726
     without_agridat:
-      n: 1008
+      n: 1007
       min: 0
       p5: 0
       p10: 0
@@ -3221,7 +3221,7 @@ axes:
       max: 0.9418
   response_min_share:
     pooled:
-      n: 1052
+      n: 1051
       min: 0
       p5: 0.0001
       p10: 0.0004
@@ -3267,7 +3267,7 @@ axes:
         p95: 0.5924
         max: 0.8662
       O:
-        n: 103
+        n: 102
         min: 0
         p5: 0
         p10: 0
@@ -3276,7 +3276,7 @@ axes:
         p95: 0.4615
         max: 0.8796
     without_agridat:
-      n: 1022
+      n: 1021
       min: 0
       p5: 0.0001
       p10: 0.0004
@@ -3295,7 +3295,7 @@ axes:
       max: 0.9418
   response_max_share:
     pooled:
-      n: 1052
+      n: 1051
       min: 0
       p5: 0.0001
       p10: 0.0002
@@ -3341,7 +3341,7 @@ axes:
         p95: 0.3572
         max: 0.7713
       O:
-        n: 103
+        n: 102
         min: 0
         p5: 0
         p10: 0
@@ -3350,11 +3350,11 @@ axes:
         p95: 0.3901
         max: 0.6764
     without_agridat:
-      n: 1022
+      n: 1021
       min: 0
       p5: 0.0001
       p10: 0.0002
-      p50: 0.0089
+      p50: 0.0088
       p90: 0.1581
       p95: 0.2708
       max: 0.7713
@@ -3369,7 +3369,7 @@ axes:
       max: 0.4446
   response_unique_share:
     pooled:
-      n: 1253
+      n: 1252
       min: 0
       p5: 0.0002
       p10: 0.0008
@@ -3415,7 +3415,7 @@ axes:
         p95: 0.9868
         max: 1
       O:
-        n: 138
+        n: 137
         min: 0
         p5: 0
         p10: 0.0001
@@ -3424,11 +3424,11 @@ axes:
         p95: 1
         max: 1
     without_agridat:
-      n: 1223
+      n: 1222
       min: 0
       p5: 0.0002
       p10: 0.0008
-      p50: 0.1942
+      p50: 0.1958
       p90: 0.9792
       p95: 1
       max: 1
@@ -3443,11 +3443,11 @@ axes:
       max: 1
   response_rare_level_share:
     pooled:
-      n: 307
+      n: 306
       min: 0.0001
       p5: 0.0041
-      p10: 0.0178
-      p50: 0.1904
+      p10: 0.0183
+      p50: 0.1927
       p90: 0.4465
       p95: 0.4761
       max: 0.5
@@ -3489,20 +3489,20 @@ axes:
         p95: 0.3829
         max: 0.3969
       O:
-        n: 63
+        n: 62
         min: 0.0001
         p5: 0.0082
-        p10: 0.0157
-        p50: 0.1189
+        p10: 0.0173
+        p50: 0.119
         p90: 0.429
         p95: 0.4803
         max: 0.492
     without_agridat:
-      n: 305
+      n: 304
       min: 0.0001
       p5: 0.0041
-      p10: 0.0178
-      p50: 0.189
+      p10: 0.0183
+      p50: 0.1904
       p90: 0.4465
       p95: 0.4761
       max: 0.5
@@ -3602,31 +3602,31 @@ shares:
     within: 0.633
     group: 0.367
   relation:
-    single: 0.592
-    crossed: 0.196
+    single: 0.593
+    crossed: 0.195
     nested: 0.128
     mixed: 0.084
   pair_relation:
-    crossed: 0.561
-    nested: 0.439
+    crossed: 0.56
+    nested: 0.44
   superior:
     factor_a: 0.838
     factor_b: 0.162
   response_type:
-    continuous: 0.588
+    continuous: 0.589
     binary: 0.137
     count: 0.105
-    ordinal: 0.085
-    binomial: 0.061
+    ordinal: 0.084
+    binomial: 0.062
     categorical: 0.023
   reader:
-    pandas: 0.492
-    pyreadr: 0.488
+    pandas: 0.491
+    pyreadr: 0.489
     rdata: 0.015
     deparse: 0.005
   published_model:
-    'yes': 0.607
-    'no': 0.393
+    'yes': 0.606
+    'no': 0.394
   status:
     ok: 0.614
     warning: 0.134
