@@ -2,8 +2,8 @@
 
 Comparison axes, one number per table each:
 - sizes: rows, columns, design columns and the condition index
-- type mix: the shares of continuous, binary, categorical and ordered columns, and the median K
-  of the categorical and ordered ones
+- type mix: the shares of continuous, binary, categorical, ordered and count columns, and the
+  median K of the categorical and ordered ones
 - column statistics: each statistic's median over the table's columns
 - the response: its type, as a 0/1 indicator per type, and its statistics, against the flat
   tables that name one
@@ -40,8 +40,8 @@ from mixedbench.registry.row import ResponseType, read_csv
 
 HERE = Path(__file__).parent
 KEY = ['source', 'object']
-TYPES = ('continuous', 'binary', 'categorical', 'ordered')  # the column types of columns.csv
-LEVELED_TYPES = ('categorical', 'ordered')  # the types whose K levels count K − 1 in d_all
+TYPES = ('continuous', 'binary', 'categorical', 'ordered', 'count')  # columns.csv's types
+LEVELED_TYPES = ('categorical', 'ordered')  # K levels, which count K − 1 in d_all unless declared
 COLUMN_STATISTICS = (
     'missing_share', 'skewness', 'excess_kurtosis', 'outlier_share', 'zero_share', 'min_share',
     'max_share', 'unique_share', 'rare_level_share', 'max_abs_rho',
@@ -49,7 +49,7 @@ COLUMN_STATISTICS = (
 MEASURED = ('K', *COLUMN_STATISTICS)  # a column's or a response's numbers, as measured
 STATISTICS = (
     'n_obs', 'n_columns', 'd_all', 'condition_all',
-    'continuous_share', 'binary_share', 'categorical_share', 'ordered_share',
+    'continuous_share', 'binary_share', 'categorical_share', 'ordered_share', 'count_share',
     *MEASURED,
 )  # fmt: skip
 # a response's statistics, as responses.csv measures them, apart from the columns' medians
@@ -65,7 +65,7 @@ def summarize_registry(dir: Path) -> pd.DataFrame:
     dimensions = _read_numbers(dir / 'dimensions.csv', ('n_obs', 'condition_all'))
     first = dimensions[dimensions['model_index'] == '1']
     tables = first.drop_duplicates(KEY)  # n_obs of the first factor, as quantiles.yaml counts it
-    columns = _read_numbers(dir / 'columns.csv', MEASURED)
+    columns = _read_columns(dir / 'columns.csv', dir / 'types.csv')
     columns = columns[columns['model_index'] == '1']
     responses = _read_numbers(dir / 'responses.csv', MEASURED)
     responses = responses[responses['model_index'] == '1']
@@ -78,10 +78,19 @@ def _read_numbers(path: Path, columns: tuple[str, ...]) -> pd.DataFrame:
     return table.assign(**converted)
 
 
+def _read_columns(path: Path, declared: Path) -> pd.DataFrame:
+    """A measured file's columns, each flagged as declared where its documentation names it a
+    count or an ordered scale."""
+    columns = _read_numbers(path, MEASURED)
+    keys = pd.MultiIndex.from_frame(read_csv(declared)[[*KEY, 'column']])
+    flags = pd.MultiIndex.from_frame(columns[[*KEY, 'column']]).isin(keys)
+    return columns.assign(declared=flags)
+
+
 def summarize_flat(dir: Path) -> pd.DataFrame:
     """One row per flat table with its response, from every column but the id columns."""
     tables = _read_numbers(dir / 'flat.csv', ('n_obs', 'condition_all'))
-    columns = _read_numbers(dir / 'flat_columns.csv', MEASURED)
+    columns = _read_columns(dir / 'flat_columns.csv', dir / 'flat_types.csv')
     columns = columns[columns['id_column'] == 'no']
     responses = _read_numbers(dir / 'flat_response_statistics.csv', MEASURED)
     summary = _join_response(summarize_tables(tables, columns), responses)
@@ -96,10 +105,14 @@ def summarize_tables(tables: pd.DataFrame, columns: pd.DataFrame) -> pd.DataFram
     by_table = columns.groupby(KEY)
     summary['n_columns'] = by_table.size().reindex(summary.index, fill_value=0)
     leveled = columns['type'].isin(LEVELED_TYPES)
-    widths = columns.assign(width=np.where(leveled, columns['K'] - 1, 1))
+    # a declared ordered column holds numbers, which the contract codes as one slope
+    declared_ordered = (columns['type'] == 'ordered') & columns['declared']
+    coded = leveled & ~declared_ordered
+    widths = columns.assign(width=np.where(coded, columns['K'] - 1, 1))
     summary['d_all'] = widths.groupby(KEY)['width'].sum().reindex(summary.index, fill_value=0)
     summary['condition_all'] = tables.set_index(KEY)['condition_all']
     shares = pd.crosstab([columns['source'], columns['object']], columns['type'], normalize='index')
+    shares = shares.reindex(columns=list(TYPES), fill_value=0.0)  # a type no table has
     for kind in TYPES:
         summary[f'{kind}_share'] = shares[kind]
     summary['K'] = columns[leveled].groupby(KEY)['K'].median()
