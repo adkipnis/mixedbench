@@ -23,13 +23,19 @@ Run from the repo root:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import get_args
 
 import pandas as pd
-from mixedbench.contract import Kind, code_covariate, column_kind, count_width, drop_aliased
+from mixedbench.contract import code_covariate, column_kind, count_width, drop_aliased
 from mixedbench.datasets import Loader
 from mixedbench.registry.row import read_csv, write_csv
-from pipeline.columns import COLUMN_STATISTICS, measure_max_abs_rho, measure_shape
+from pipeline.columns import (
+    COLUMN_STATISTICS,
+    MEASURED_TYPES,
+    UNDECLARED,
+    declare,
+    measure_max_abs_rho,
+    measure_shape,
+)
 from pipeline.dimensions import compute_condition_index
 from pipeline.frame import read_frame
 from pipeline.responses import MARGINAL_COLUMNS, code_response, measure_response
@@ -49,8 +55,8 @@ SCREEN_COLUMNS = (
 # its design
 FLAT_COLUMNS = (
     'source', 'object', 'tier', 'stratum', 'basis', 'evidence', 'response', 'n_obs',
-    'n_columns', 'n_continuous', 'n_binary', 'n_categorical', 'n_ordered', 'n_id_columns',
-    'd_all', 'condition_all',
+    'n_columns', 'n_continuous', 'n_binary', 'n_categorical', 'n_ordered', 'n_count',
+    'n_id_columns', 'd_all', 'condition_all',
 )  # fmt: skip
 # flat_columns.csv: columns.csv's columns less those a registry row's model binds, and whether
 # the column labels its rows
@@ -103,24 +109,31 @@ def _refuse_unread(unread: pd.DataFrame, waiting: str) -> None:
 # =====================================================================================
 # a flat table: column types -> column statistics -> sizes -> design
 # =====================================================================================
-def measure_table(table: pd.DataFrame, column_types: dict[str, tuple]) -> tuple[dict, list[dict]]:
+def measure_table(
+    table: pd.DataFrame, declared: pd.DataFrame = UNDECLARED
+) -> tuple[dict, list[dict]]:
     """A flat table's sizes and design statistics, and each column's statistics by the
-    functions that measure the registry's; `column_types` holds each column's kind and levels."""
-    rho = measure_max_abs_rho(table, column_types)
+    functions that measure the registry's. The design codes each column as the contract codes
+    it, from the values as loaded, and the statistics read a declared column by its declared
+    type and codes."""
+    column_types = {c: column_kind(table[c]) for c in table.columns}
+    recoded, declared_types = declare(table, declared)
+    rho = measure_max_abs_rho(recoded, column_types)
+    measured_types = column_types | declared_types
     columns, designed = [], []
-    for column, (kind, levels) in column_types.items():
-        id_column = _is_id_column(table[column], kind, levels)
+    for column, (kind, levels) in measured_types.items():
+        id_column = _is_id_column(recoded[column], kind, levels)
         typed = {
             'column': column,
             'type': kind,
             'K': levels,
             'id_column': 'yes' if id_column else 'no',
         }
-        shape = measure_shape(table[column], kind) | {'max_abs_rho': rho[column]}
+        shape = measure_shape(recoded[column], kind) | {'max_abs_rho': rho[column]}
         columns.append(typed | shape)
         if not id_column:
             designed.append(column)
-    sizes = _count_columns(table, column_types, designed)
+    sizes = _count_columns(table, column_types, measured_types, designed)
     return sizes | _measure_condition(table[designed]), columns
 
 
@@ -131,13 +144,16 @@ def _is_id_column(values: pd.Series, kind: str, levels: int | str) -> bool:
 
 
 def _count_columns(
-    table: pd.DataFrame, column_types: dict[str, tuple], designed: list[str]
+    table: pd.DataFrame,
+    column_types: dict[str, tuple],
+    measured_types: dict[str, tuple],
+    designed: list[str],
 ) -> dict:
-    """Every row and column, the columns of each kind, the id columns, and d_all over the
-    designed columns."""
+    """Every row and column, the columns of each measured type, the id columns, and d_all over
+    the designed columns as the contract codes them."""
     sizes = {'n_obs': len(table), 'n_columns': len(column_types)}
-    kinds = [kind for kind, _ in column_types.values()]
-    for kind in get_args(Kind):
+    kinds = [kind for kind, _ in measured_types.values()]
+    for kind in MEASURED_TYPES:
         sizes[f'n_{kind}'] = kinds.count(kind)
     sizes['n_id_columns'] = len(column_types) - len(designed)
     sizes['d_all'] = int(sum(count_width(*column_types[c]) for c in designed))
@@ -192,6 +208,7 @@ class FlatSample:
         Refuses, naming them, while a flagged table has no verdict, a sample table no response or
         a named response no type."""
         tables, columns, responses = [], [], []
+        declared = read_csv(self.registry / 'flat_types.csv')
         # the sample is in frame order, so each source's tables run together
         for source, rows in self._select_responded().groupby('source', sort=False):
             # a fresh loader per source drops the tables the last one parsed
@@ -200,11 +217,14 @@ class FlatSample:
                 table = loader.load(self.sources[source], row['object'])
                 identity = {c: row[c] for c in ('source', 'object', 'tier')}
                 response = row['response']
+                own = (declared['source'] == source) & (declared['object'] == row['object'])
+                covariate = declared['column'] != response
                 covariates = table if response == 'none' else table.drop(columns=response)
-                column_types = {c: column_kind(covariates[c]) for c in covariates.columns}
                 if response != 'none':
-                    responses.append(identity | _measure_response(table, row, column_types))
-                measured, measured_columns = measure_table(covariates, column_types)
+                    recoded, _ = declare(table, declared[own & covariate])
+                    column_types = {c: column_kind(covariates[c]) for c in covariates.columns}
+                    responses.append(identity | _measure_response(recoded, row, column_types))
+                measured, measured_columns = measure_table(covariates, declared[own & covariate])
                 how = {'stratum': row['stratum']} | self._find_basis(row) | {'response': response}
                 tables.append(identity | how | measured)
                 for column in measured_columns:

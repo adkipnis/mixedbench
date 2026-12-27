@@ -38,7 +38,15 @@ from pipeline.flat import (
 from pipeline.groups import COLUMN_FACTOR_COLUMNS
 from pipeline.measure import MEASURED, Measurement, Measurer
 from pipeline.merge import Merger
-from pipeline.schema import CANDIDATE_COLUMNS, EXCLUDED, FLAT_RESPONSES, FLAT_VERDICTS, REGISTRY
+from pipeline.schema import (
+    CANDIDATE_COLUMNS,
+    EXCLUDED,
+    FLAT_RESPONSES,
+    FLAT_TYPES,
+    FLAT_VERDICTS,
+    REGISTRY,
+    TYPES,
+)
 from pipeline.summarize import AGREEMENTS
 
 HERE = Path(__file__).resolve().parent
@@ -109,11 +117,11 @@ DEPOSIT_COLUMNS = ('paper_id', 'link', 'status', 'file', 'role', 'reason', 'labe
 
 
 def empty_registry(dir: Path) -> None:
-    """The repository's registry/ always holds the files no merge writes: registry.csv and
-    excluded.csv before the first merge, the candidates and Tier D's deposit files, fits.csv,
+    """The repository's registry/ always holds the files no merge writes: registry.csv,
+    excluded.csv and the declared types before the first merge, the candidates and Tier D's deposit files, fits.csv,
     the flat sample's files and its hand checks. A scratch one starts with them empty, each hand
     check with no table drawn."""
-    for table in (REGISTRY, EXCLUDED, FLAT_VERDICTS, FLAT_RESPONSES):
+    for table in (REGISTRY, EXCLUDED, FLAT_VERDICTS, FLAT_RESPONSES, FLAT_TYPES, TYPES):
         write_csv(pd.DataFrame(columns=table.columns), dir / f'{table.name}.csv')
     write_csv(pd.DataFrame(columns=CANDIDATE_COLUMNS), dir / 'candidates.csv')
     write_csv(pd.DataFrame(columns=DEPOSIT_COLUMNS), dir / 'deposit_files.csv')
@@ -226,9 +234,28 @@ def tables(draw: st.DrawFn) -> pd.DataFrame:
     })  # fmt: skip
 
 
-def measured_columns(table: pd.DataFrame, cells: dict) -> pd.DataFrame:
+# two columns of whole numbers to add to the herds table, a count and a rating, each with a code
+VISITS = [0, 2, 88, 1, 3, 88, 0, 5, 2, 1, 88, 4, 2, 1]  # 88 for none, as BRFSS codes it
+RATINGS = [1, 2, 3, 4, 5, 9, 2, 3, 9, 4, 5, 1, 3, 2]  # 9 for "don't know"
+
+
+def declaration(column: str, kind: str, missing: str = '', zero: str = '') -> pd.DataFrame:
+    """A column's row of types.csv or flat_types.csv, as the measurement reads it."""
+    return pd.DataFrame([{'column': column, 'type': kind, 'missing': missing, 'zero': zero}])
+
+
+# the two columns declared, each with its code
+DECLARED = pd.concat([
+    declaration('visits', 'count', zero='88'),
+    declaration('rating', 'ordered', missing='9'),
+])  # fmt: skip
+
+
+def measured_columns(
+    table: pd.DataFrame, cells: dict, declared: pd.DataFrame = columns.UNDECLARED
+) -> pd.DataFrame:
     """The columns.csv rows of one registry row, by column; a statistic left out is blank."""
-    measured = columns.measure(Measurer(table, parsed(cells)))
+    measured = columns.measure(Measurer(table, parsed(cells), declared))
     return pd.DataFrame(measured, columns=COLUMN_COLUMNS).set_index('column')
 
 

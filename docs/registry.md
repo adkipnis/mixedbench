@@ -94,6 +94,20 @@ adds `tier`. `reason` ∈ `no grouping structure`, `time series without replicat
 `simulated data`, `unreadable format`, `license forbids redistribution`, `too large`,
 `not the paper's data` (Tier D), `wide without a long form` (ADR 0007).
 
+## `types.csv`
+
+Key `source`, `object`, `column`. Agent columns `source`, `object`, `column`, `type`, `missing`,
+`zero` and `evidence`, and the merge adds `tier`. A row per column of whole numbers in a registry
+table, as its first registry row loads it, that the table's documentation declares, by the
+rules of [ADR 0007's amendment](adr/0007-flat-sample.md) of 2026-12-26:
+
+- `type`: `count` or `ordered`, a type of the measurement only. The contract types the column by
+  its row's `types`.
+- `missing`: the codes the column writes for a missing value, `;`-separated, blank without one.
+  A registry row whose `missing` names the column lists the same codes.
+- `zero`: the codes a count writes for none, read as 0, `;`-separated, blank without one.
+- `evidence`: the documentation's words and where they stand.
+
 ## `manifest.csv`
 
 Per registry object the file it loads from, with its sha256 and size, written by the merge.
@@ -126,9 +140,12 @@ Measured over the rows with a measured response, since dosing rows are no observ
     `condition_all` alone blank when no row is complete.
 - `columns.csv`: key `source`, `object`, `model_index`, `column`, with `tier`. Every column but
   the response, trials, grouping factors and ignored ones.
-  - `type`, the first that matches: `ordered` if declared, `binary` for two distinct values,
-    `categorical` with `K` levels if declared, stored as a factor or a string, and `continuous`
-    otherwise, an integer column included.
+  - `type`: a column of numbers that [`types.csv`](#typescsv) declares takes its declared
+    `count` or `ordered`, its missing codes read as missing and a count's zero codes as 0. A
+    count takes a continuous column's statistics, and an ordered one an ordered column's by its
+    values. Any other column takes the first that matches: `ordered` if declared, `binary` for
+    two distinct values, `categorical` with `K` levels if declared, stored as a factor or a
+    string, and `continuous` otherwise, an integer column included.
   - `level`: `group` when constant within every group of some factor, which `constant_within`
     names, else `within`. `missing_share` is the share of missing values, and `in_model` is
     `yes` for a documented covariate.
@@ -257,30 +274,22 @@ Neither `flat.csv` nor `flat_columns.csv` measures a table's response, as `colum
   and `response_type` and `trials`. The response is the outcome of the table's first documented
   model, never inferred, else `none`. A named response carries its `response_type`, and a
   binomial one its `trials`, as a registry row does; both are blank for `none`.
-- `flat_types.csv`: key `source`, `object`, `column`. Agent columns `source`, `object`,
-  `column`, `type`, `missing` and `evidence`, and the merge adds `tier`. A row per column of
-  whole numbers that its table's documentation declares, by
-  [ADR 0007's amendment](adr/0007-flat-sample.md) of 2026-12-26:
-  - `type`: `count` or `ordered`.
-  - `missing`: the codes the column writes for a missing value, `;`-separated, blank without
-    one.
-  - `evidence`: the documentation's words and where they stand.
-  - `flat.csv` and `flat_columns.csv` keep a declared column's loaded type until
-    [the registry declares its own columns](https://github.com/adkipnis/mixedbench/issues/306).
+- `flat_types.csv`: as [`types.csv`](#typescsv), a row per column of whole numbers in a sample
+  table, as its file stores it, that the table's documentation declares.
 - `flat.csv`: key `source`, `object`, with `tier`, a row per sample table in frame order.
   - `stratum`: `read` (filed by a reading agent) or `prescreened` (stopped by the pre-screen at
     `no repeated column`).
   - `basis` and `evidence`: `prescreen` with the pre-screen's verdict, `first reading` with its
     `detail`, or `second reading` with its line.
   - `response`, from `flat_responses.csv`.
-  - `n_obs` and `n_columns`: every row and column. `n_continuous`, `n_binary`, `n_categorical`
-    and `n_ordered` count the columns by `type`, and `n_id_columns` the id columns, the
-    categoricals whose present values are all distinct.
+  - `n_obs` and `n_columns`: every row and column. `n_continuous`, `n_binary`, `n_categorical`,
+    `n_ordered` and `n_count` count the columns by `type`, and `n_id_columns` the id columns,
+    the categoricals whose present values are all distinct.
   - `d_all` and `condition_all` as `dimensions.csv` defines them, over every column but the id
     columns, in table order and without interactions.
 - `flat_columns.csv`: key `source`, `object`, `column`, with `tier`, a row per column of each
   table of `flat.csv`. `type`, `K`, `missing_share` and the quirk statistics as `columns.csv`
-  defines them, over every row of the table. `id_column` is `yes` for an id column, else `no`.
+  defines them, over every row of the table, a declared column's from `flat_types.csv`. `id_column` is `yes` for an id column, else `no`.
 - `flat_response_statistics.csv`: key `source`, `object`, with `tier`, a row per table of
   `flat.csv` that names a response: its `response`, its `response_type` and the response's
   marginal as `responses.csv` defines it, over every row of the table. `max_abs_rho` is the

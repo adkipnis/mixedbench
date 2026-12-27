@@ -13,7 +13,7 @@ In run order:
 
 | step | command | writes |
 |---|---|---|
-| merge | `uv run python -m pipeline.merge shards/<table>_<label>.csv ...` | `registry.csv`, `excluded.csv`, `manifest.csv`, `duplicates.csv`, `dropped.csv`, `flat_verdicts.csv`, `flat_responses.csv`, `flat_types.csv` |
+| merge | `uv run python -m pipeline.merge shards/<table>_<label>.csv ...` | `registry.csv`, `excluded.csv`, `types.csv`, `manifest.csv`, `duplicates.csv`, `dropped.csv`, `flat_verdicts.csv`, `flat_responses.csv`, `flat_types.csv` |
 | fits | `sbatch pipeline/fits.sbatch`, then `uv run python -m pipeline.fits collect` | `fits.csv` |
 | measure | `sbatch pipeline/measure.sbatch`, then `uv run python -m pipeline.measure collect` | the measured files, `quantiles.yaml`, `SUMMARY.md` |
 | flat | `uv run python -m pipeline.flat` | `flat.csv`, `flat_columns.csv`, `flat_response_statistics.csv`, `quantiles.yaml`, `SUMMARY.md` |

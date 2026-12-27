@@ -302,3 +302,18 @@ the registry. Grilled on 2026-10-24 ([#72](https://github.com/adkipnis/mixedbenc
   sample typed alone would compare types the registry cannot show.
 - Rejected: the declared types in `flat_columns.csv` now, with the comparison mapping them back
   to continuous, code the registry's pass would remove again; `count` in the contract's `Kind`.
+
+## Amendment 2026-12-26: the registry's declared types ([#306](https://github.com/adkipnis/mixedbench/issues/306))
+
+- Decision: a reading declares the registry's counts and rating scales by the flat sample's rules
+  into `types.csv`, one row per column of a registry table as its first registry row loads it,
+  apart from the rows' `types`.
+- Why apart from `types`: an ordered column there codes a rating as contrasts and moves its hash.
+- Decision: both files list in `zero` the codes a count writes for none, which the measurement
+  reads as 0.
+- Why: BRFSS writes 88 for "none" in its counts of days, which would otherwise read as 88 days.
+- Decision: the measured files type a declared column by its declaration and measure it by its
+  type, a count as a continuous column. `d_all`, `condition_all` and the dimensions code it as
+  the contract does, and a column a registry row types as a category keeps the row's type.
+- Why: a declared type is the measurement's alone, so the design the contract builds stays the
+  one measured.

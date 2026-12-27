@@ -352,6 +352,31 @@ def test_r_write_table_output_reads_with_its_quotes_and_row_names(example):
     assert list(ideology['state']) == ['NEW HAM', 'NEW HAM', 'NEVADA']
 
 
+@pytest.mark.parametrize(
+    ('text', 'columns'),
+    [
+        pytest.param(
+            'year\tpop/1000 births\n1990\t250\t4000\n1991\t252\t4100\n',
+            ['year', 'pop/1000', 'births'],
+            id='a space parts the last two names, as in ROS births.txt (#307)',
+        ),
+        pytest.param(
+            'deaths\tbirths\nA\t3\t40\nB\t5\t41\n',
+            ['deaths', 'births'],
+            id='row names under a header one short at every split, as in UCBadmit.csv',
+        ),
+    ],
+)
+def test_a_header_one_field_short_reads_as_read_table_reads_it(tmp_path, text, columns):
+    """read.table splits a header on whitespace, so a tab-separated file whose header parts its
+    last two names by a space has as many names as fields. A header short of its rows at every
+    split heads row names, which are no column."""
+    file = tmp_path / 'births.txt'
+    file.write_text(text)
+    table = readers.read(file, 'births.txt')[0]['births.txt']
+    assert list(table.columns) == columns
+
+
 def test_a_declared_layout_reads_a_headerless_file(example):
     """The Bristol CMM `.DAT` files are fixed-width with their columns in a prose `.ASC`, and
     Goldstein's partnership file whitespace-separated with a codes list; sources.yaml declares

@@ -30,11 +30,13 @@ import argparse
 import hashlib
 import re
 import sys
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pandas as pd
 from mixedbench.contract import with_composites
-from mixedbench.datasets import DataObject, Loader, Source
+from mixedbench.datasets import DataObject, Loader
 from mixedbench.registry.row import (
     COLUMN_LIST_COLUMNS,
     TERM_COLUMNS,
@@ -42,6 +44,7 @@ from mixedbench.registry.row import (
     parse_stack,
     parts,
     read_csv,
+    split_list,
     write_csv,
 )
 from pipeline import copies
@@ -65,7 +68,7 @@ HERE = Path(__file__).parent
 # An object is in the registry or in the exclusions, never both: the second shard is refused.
 RIVALS = {'registry': 'excluded', 'excluded': 'registry'}
 # the shards about an object registry.csv or excluded.csv holds
-ON_FILED = ('dropped', 'flat_verdicts', 'flat_responses', 'flat_types')
+ON_FILED = ('dropped', 'flat_verdicts', 'flat_responses', 'flat_types', 'types')
 # A dropped object leaves both files; re-filing it leaves dropped.csv. The later merge wins.
 SUPERSEDES = {
     'registry': ('dropped',),
@@ -75,6 +78,7 @@ SUPERSEDES = {
     'flat_verdicts': (),
     'flat_responses': (),
     'flat_types': (),
+    'types': (),
 }
 # the merges that can change registry.csv, so its duplicate fold and its manifest
 REGISTRY_MERGES = ('registry', 'duplicates', 'dropped')
@@ -155,8 +159,8 @@ class Merger:
         # every object is filed, so it loads
         if self.table.name == 'flat_responses':
             self.refuse(self.flat_response_problems())
-        if self.table.name == 'flat_types':
-            self.refuse(self.flat_type_problems())
+        if self.table.name in ('flat_types', 'types'):
+            self.refuse(self.declared_type_problems())
 
     @staticmethod
     def refuse(problems: list[dict]) -> None:
@@ -254,10 +258,11 @@ class Merger:
 
     def unknown_objects(self) -> list[dict]:
         """An object is dropped or given a verdict only where registry.csv or excluded.csv holds
-        it."""
-        known = self.objects_in(TABLES['registry']) | self.objects_in(TABLES['excluded'])
+        it, and its columns get declared types only where registry.csv does."""
+        filed = ('registry',) if self.table.name == 'types' else ('registry', 'excluded')
+        known = set().union(*[self.objects_in(TABLES[name]) for name in filed])
         unknown = ~self.keys_of(self.shard).isin(known)
-        return self.flag(unknown, 'object', 'not in registry.csv or excluded.csv')
+        return self.flag(unknown, 'object', f'not in {" or ".join(f"{name}.csv" for name in filed)}')  # fmt: skip
 
     def flat_response_problems(self) -> list[dict]:
         """A flat table's response is `none`, or a column of its loaded table that shows what its
@@ -276,33 +281,53 @@ class Merger:
                 problems += self.response_problems(line, table, response, response_type, trials)
         return problems
 
-    def flat_type_problems(self) -> list[dict]:
+    def declared_type_problems(self) -> list[dict]:
         """Each object's declared columns, checked on its table, which loads once."""
         problems = []
         for (label, name), rows in self.shard.groupby(['source', 'object'], sort=False):
-            source = self.frame.sources[label]
-            table = self.loader.load(source, name)
+            load = self.find_loading(label, name, rows['column'])
+            table = load()
             for line, row in rows.iterrows():
-                problems += self.declared_problems(line, row, source, table)
+                problems += self.declared_problems(line, row, load, table)
         return problems
 
+    def find_loading(
+        self, label: str, name: str, declared: pd.Series
+    ) -> Callable[..., pd.DataFrame]:
+        """How a declared column's table loads: a registry table as its first registry row loads
+        it, its missing codes kept as values and the declared columns as the numbers they store,
+        and a flat table as its file stores it."""
+        source = self.frame.sources[label]
+        if self.table.name == 'flat_types':
+            return partial(self.loader.load, source, name)
+        registry = self.canonical(TABLES['registry'])
+        cells = registry[(registry['source'] == label) & (registry['object'] == name)].iloc[0]
+        row = Row.parse(cells.to_dict())
+        # a row may type a declared column as a category for its model
+        types = row.types | {column: 'continuous' for column in declared if column in row.types}
+        return partial(self.loader.load, source, name, types, row.stack)
+
     def declared_problems(
-        self, line: int, row: pd.Series, source: Source, table: pd.DataFrame
+        self, line: int, row: pd.Series, load: Callable[..., pd.DataFrame], table: pd.DataFrame
     ) -> list[dict]:
-        """A declared column is a column of the table that holds each of its missing codes and,
-        once they read as missing, shows its type."""
+        """A declared column is a column of the table that holds each of its missing and zero
+        codes and, once its missing codes read as missing, shows its type. Only a count writes a
+        code for zero."""
         column = row['column']
         if column not in table.columns:
             return [self.problem(line, 'column', 'not a column of the table')]
         problems = []
         values = table[column]
-        codes = tuple(row['missing'].split(';')) if row['missing'] else ()
-        for code in codes:
-            coded = self.loader.load(source, row['object'], missing={column: (code,)})
-            if coded[column].isna().sum() == values.isna().sum():
-                problems.append(self.problem(line, 'missing', f'no value of {column} equals {code}'))  # fmt: skip
-        if codes:
-            values = self.loader.load(source, row['object'], missing={column: codes})[column]
+        codes = {'missing': split_list(row['missing']), 'zero': split_list(row['zero'])}
+        if codes['zero'] and row['type'] != 'count':
+            problems.append(self.problem(line, 'zero', 'only on a count'))
+        for cell, listed in codes.items():
+            for code in listed:
+                coded = load(missing={column: (code,)})
+                if coded[column].isna().sum() == values.isna().sum():
+                    problems.append(self.problem(line, cell, f'no value of {column} equals {code}'))  # fmt: skip
+        if codes['missing']:
+            values = load(missing={column: codes['missing']})[column]
         complaint = self.type_complaint(row['type'], values.dropna())
         if complaint is not None:
             problems.append(self.problem(line, 'type', f'{column} {complaint}'))

@@ -88,6 +88,19 @@ def test_the_measurement_writes_a_dimension_row_per_factor_and_a_column_row_per_
     assert len(column_rows) == 10
 
 
+def test_the_measurement_types_a_column_types_csv_declares(merger):
+    """Model 2 loads parity as the numbers it stores, which measure continuous, and its
+    declaration in types.csv measures them as the ordered scale they are."""
+    merger.merge(FIXTURES / 'registry_herds.csv')
+    parity = {'source': 'herds', 'object': 'herds.csv', 'column': 'parity', 'type': 'ordered', 'missing': '', 'zero': '', 'evidence': "the codebook: 'parity, the cow's calvings, 1 to 4 or more'"}  # fmt: skip
+    write_csv(pd.DataFrame([parity]), merger.registry / 'shards' / 'declared_1.csv')
+    merger.merge(merger.registry / 'shards' / 'declared_1.csv')
+    run_measure(merger)
+    column_rows = read_rows(merger.registry / 'columns.csv')
+    model_2 = [(r['type'], r['K']) for r in column_rows if (r['model_index'], r['column']) == ('2', 'parity')]  # fmt: skip
+    assert model_2 == [('ordered', '4')]
+
+
 def test_the_measurement_writes_the_released_headers_and_a_left_out_statistic_as_blank(merger):
     """column_factors.csv and factor_pairs.csv carry their released headers, and dimensions.csv
     the two condition numbers after d_all. The nested region and herd pair has no empty-cell
