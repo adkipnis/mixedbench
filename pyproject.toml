@@ -14,12 +14,13 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Operating System :: OS Independent",
 ]
 dependencies = [
     "pandas",
     "pyyaml",
-    "pyreadr>=0.5.7,<0.6",  # readers.RFile parses with its internal PyreadrParser
+    "pyreadr>=0.5.9,<0.6",  # readers.RFile parses with its internal PyreadrParser (UTF-8 from 0.5.9)
     "openpyxl",
     "xlrd",
     "pyreadstat",

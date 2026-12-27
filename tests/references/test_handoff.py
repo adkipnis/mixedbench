@@ -413,7 +413,7 @@ def test_a_brms_global_the_contract_does_not_name_still_counts_toward_the_bar(
     unnamed = pd.DataFrame(
         {'variable': ['b_x3'], 'rhat': [1.2], 'ess_bulk': [40.0], 'ess_tail': [30.0]}
     )
-    diagnostics = recorded_diagnostics(tmp_path, pd.concat([SUMMARY, unnamed]))
+    diagnostics = recorded_diagnostics(tmp_path, pd.concat([SUMMARY, unnamed], ignore_index=True))
     assert picked(diagnostics, ('rhat', 'ess_bulk', 'ess_tail')) == {
         'rhat': 1.2,
         'ess_bulk': 40.0,
