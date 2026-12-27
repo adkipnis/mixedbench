@@ -336,6 +336,21 @@ The words are [`CONTEXT.md`](../CONTEXT.md)'s.
 | `frequentist/lme4.py` | a mixed model's fit by lme4, alone or with rows to predict: the table, the predicted rows and the model handed to `lme4.R`, the fit and its predictions read back, lme4's pin, the statuses | `frequentist`, through it `pipeline/fits.py` |
 | `frequentist/lme4.R` | one fit within its time limit: how it ended, the estimates, the variance components, the predicted rows' predictions and their groups' conditional modes | `lme4.py`, as a subprocess |
 | `pipeline/drive.py` | suite 1.1's reference runs: one candidate by id or index, every record collected into `references.csv`, the candidates that passed frozen into `problems.csv` | run as a script, by `pipeline/drive.sbatch` |
+| `pipeline/schema.py` | the files agents write: each table's agent and script columns, row key and allowed values | `frame.py`, `merge.py`, `measure.py` and its steps, `fits.py`, `flat.py`, `summarize.py` |
+| `pipeline/frame.py` | the frame: `sources.yaml`'s pinned sources with their tier and license key, in frame order | `merge.py`, `copies.py`, `measure.py`, `fits.py`, `flat.py` |
+| `pipeline/merge.py` | a shard into the registry's files: its refusals, the upsert on its row key, the duplicates folded, the manifest | run as a script |
+| `pipeline/copies.py` | which registry tables may be copies of each other: the profiles, the distinctive values, the thresholds | `merge.py` |
+| `pipeline/fetch.py` | the weekly check that every source fetches and matches its checksum | run as a script, by `weekly-fetch.yml` |
+| `pipeline/fits.py` | `fits.csv`: each row's documented model fitted by lme4, one row per array task, and the collect | run as a script, by `pipeline/fits.sbatch`; `summarize.py` |
+| `pipeline/measure.py` | the five measured files: one row's table per array task (`Measurer`), and the collect | run as a script, by `pipeline/measure.sbatch` |
+| `pipeline/utils.py` | the helpers several steps share: the empty cells, a run's records beside its row's cells | `measure.py`, `fits.py`, `groups.py`, `pairs.py` |
+| `pipeline/dimensions.py` | `dimensions.csv`: per grouping factor its relation, design widths, condition indexes and group sizes | `measure.py`, `flat.py`, `summarize.py` |
+| `pipeline/pairs.py` | `factor_pairs.csv`: per pair of grouping factors its nesting or crossing | `measure.py`, `summarize.py` |
+| `pipeline/columns.py` | `columns.csv`: per covariate column its declared and measured type, its level and its statistics | `measure.py`, `groups.py`, `responses.py`, `flat.py`, `summarize.py` |
+| `pipeline/groups.py` | `column_factors.csv`: per covariate column and grouping factor its between-group share and spreads | `measure.py`, `summarize.py` |
+| `pipeline/responses.py` | `responses.csv`: per registry row the marginal of its response, coded as the contract codes it | `measure.py`, `flat.py` |
+| `pipeline/summarize.py` | `quantiles.yaml` and `SUMMARY.md`, from the registry, the measured files, the fits and the flat files | `measure.py`, `flat.py` |
+| `pipeline/flat.py` | the flat sample: its frame, screen, verdicts and responses, measured beside the registry | run as a script; `summarize.py` |
 
 ### Names
 
