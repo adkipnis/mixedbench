@@ -54,7 +54,7 @@ TLS.load_verify_locations(Path(__file__).parent / 'intermediates.pem')
 
 def fetch(url: str) -> bytes | None:
     """Returns the URL's bytes, or None where the server has no such file.
-    A burst limit, a server error or a stalled read is tried again, up to TRIES times."""
+    A burst limit, a server error or a stall is tried again, up to TRIES times."""
     req = urllib.request.Request(url, headers={'User-Agent': 'mixedbench'})
     for attempt in range(TRIES):
         last = attempt == TRIES - 1
@@ -70,8 +70,11 @@ def fetch(url: str) -> bytes | None:
             if not passing or last:
                 raise
             time.sleep(int(e.headers.get('Retry-After', WAIT)))
-        except TimeoutError:  # OSF stalls a read in a burst
-            if last:
+        except (TimeoutError, urllib.error.URLError) as e:
+            # OSF stalls a read in a burst, UCLA's host its answer,
+            # which urlopen wraps in a URLError
+            stalled = isinstance(e, TimeoutError) or isinstance(e.reason, TimeoutError)
+            if not stalled or last:
                 raise
             time.sleep(WAIT)
 
