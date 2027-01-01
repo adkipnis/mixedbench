@@ -8,9 +8,9 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: ['docs/**', 'CONTEXT.md', 'CONTRIBUTING.md', 'CITATION.cff']
+    paths-ignore: ['docs/**', 'GLOSSARY.md', 'CONTRIBUTING.md', 'CITATION.cff']
   pull_request:
-    paths-ignore: ['docs/**', 'CONTEXT.md', 'CONTRIBUTING.md', 'CITATION.cff']
+    paths-ignore: ['docs/**', 'GLOSSARY.md', 'CONTRIBUTING.md', 'CITATION.cff']
 
 # a new push cancels the branch's older runs, which would only wait for runners
 concurrency:

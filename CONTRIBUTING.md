@@ -51,7 +51,7 @@ examples/       the demo notebook
 experiments/    the studies a decision or the paper rests on, rerunnable
 ```
 
-Each module's docstring says what it defines and how. [`CONTEXT.md`](CONTEXT.md) defines the
+Each module's docstring says what it defines and how. [`GLOSSARY.md`](GLOSSARY.md) defines the
 words (source, table, registry, contract, problem, suite).
 
 ## Pull requests
