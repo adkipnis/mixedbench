@@ -1,5 +1,5 @@
 ---
-status: accepted, amended 2026-10-10, 2026-10-16, 2026-10-28, 2026-10-30 and 2026-12-14
+status: accepted, amended 2026-10-10, 2026-10-16, 2026-10-28, 2026-10-30, 2026-12-14 and 2027-01-01
 date: 2026-10-08
 ---
 
@@ -15,6 +15,8 @@ date: 2026-10-08
   thing to get right for 575 problems (at grilling, 2026-10-08).
 - metabeta's own validation sets use PyMC NUTS, and metabeta shows parity with these
   references on a seeded suite subset (metabeta-v3's root ADR 0009).
+
+> Amended 2027-01-01 below: metabeta's validation sets use brms too.
 
 **Ladder.**
 
@@ -181,3 +183,12 @@ date: 2026-10-08
 - Decision: a fit that ends at `bar`, `cap` or `error` keeps its record alone.
 - Why: the log score and the CRPS need draws, not a mean and an SD, and the experiment scores
   predictions, not parameters.
+
+## Amendment 2027-01-01: metabeta's validation sets
+
+**Sampler.**
+
+- Decision: metabeta samples the references of its own simulated validation sets with brms too
+  (metabeta-v3's root ADR 0009). This replaces "metabeta's own validation sets use PyMC NUTS".
+- Why: both projects then share one sampler, and metabeta no longer has to show parity between
+  PyMC and brms.
