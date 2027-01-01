@@ -14,7 +14,7 @@ date: 2026-10-08
 - Rejected: a hand-written likelihood per family in another framework, which would be a second
   thing to get right for 575 problems (at grilling, 2026-10-08).
 - metabeta's own validation sets use PyMC NUTS, and metabeta shows parity with these
-  references on a seeded suite subset (metabeta's glmm ADR 0004).
+  references on a seeded suite subset (metabeta-v3's root ADR 0009).
 
 **Ladder.**
 

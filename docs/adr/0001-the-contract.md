@@ -23,8 +23,8 @@ any rule is a new suite version, never a recomputation.
   where the file carries one) with the first level as reference; ordered factors fold into
   categorical; an interaction is the product of the coded columns; the intercept column is
   always present. A continuous response is z-scored.
-- Why: every problem is stated and stored on this standardized scale (metabeta's ADR 0001 and
-  0002), so one prior serves every problem and nothing is data-adapted by hand.
+- Why: every problem is stated and stored on this standardized scale (metabeta-v3's root
+  ADR 0008 and mixed ADR 0002), so one prior serves every problem and nothing is data-adapted by hand.
 
 > Amended 2026-10-09 below: the standardization is computed per regime on the rows a fit
 > sees; the coding stays the full table's.
